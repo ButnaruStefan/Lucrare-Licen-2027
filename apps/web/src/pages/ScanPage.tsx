@@ -1,11 +1,14 @@
 /**
- * Pagina unei scanari: starea (actualizata automat cat timp ruleaza), detaliile tehnice si
- * rezultatele verificarilor alese la pornire:
+ * Pagina unei scanari: starea (actualizata automat cat timp ruleaza), rezultatele verificarilor
+ * alese la pornire si, la final, detaliile tehnice:
  *   - accesibilitatea: sumarul pe categorii si lista rezultatelor, cu filtre;
  *   - verificarea manuala (facuta de om, tot de accesibilitate): sectiunea "Verificare manuala"
  *     (`ManualReviewPanel`);
  *   - aspectul paginii (separat de WCAG): sectiunea "Aspect si afisare" (`LayoutPanel`).
- * Sus apar legaturi spre sectiuni (accesibilitate, verificare manuala, aspect). Daca scanarea are captura paginii,
+ * Daca sunt mai multe sectiuni, un selector mare (carduri, ca alegerea "o pagina / mai multe" de pe
+ * pagina proiectului) arata una singura odata; alegerea e pastrata in adresa (?sectiune=...).
+ * Sectiunile ascunse raman incarcate (atributul `hidden`), ca notele nesalvate sa nu se piarda.
+ * Daca scanarea are captura paginii,
  * problemele si cazurile nedecise de scanare apar langa "harta problemelor" (`IssueMap`): regula
  * de sub mouse, cu focus sau deschisa isi evidentiaza elementele pe captura. Daca pagina face parte dintr-un
  * audit, calea de navigare (breadcrumb) duce inapoi la audit, iar titlul e cel al paginii
@@ -17,6 +20,7 @@
  *   - filtrele sunt copiate in adresa paginii (?categorie=...), deci "Inapoi" le pastreaza.
  */
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
   IMPACTS,
@@ -33,6 +37,7 @@ import { ScanStatusBadge } from '../components/Badges';
 import { EmptyState, ErrorMessage, Loading } from '../components/Feedback';
 import { IssueMap } from '../components/IssueMap';
 import { LayoutPanel } from '../components/LayoutPanel';
+import { ModeOption } from '../components/ModeOption';
 import { ManualReviewPanel } from '../components/ManualReviewPanel';
 import { PageHeading } from '../components/PageHeading';
 import { RuleResultItem, type OtherCategory } from '../components/RuleResultItem';
@@ -46,6 +51,7 @@ import {
   WCAG_PROFILE_LABELS,
 } from '../lib/labels';
 import { checksLabel } from '../lib/layout-labels';
+import { manualProgressLabel } from '../lib/manual-labels';
 
 export function ScanPage() {
   const { scanId = '' } = useParams();
@@ -77,11 +83,43 @@ function ScanView({ scan }: { scan: Scan }) {
   const audit = useAuditOfScan(scan.auditId);
   const label = audit.data ? auditPageTitles(audit.data.pages).get(scan.pageUrl) : undefined;
 
+  // Sectiunile pe care le are scanarea; selectorul apare doar daca sunt cel putin doua
+  const [params, setParams] = useSearchParams();
+  const sections: ScanSection[] = [
+    ...(checks.accessibility ? (['accesibilitate', 'verificare-manuala'] as const) : []),
+    ...(checks.layout ? (['aspect'] as const) : []),
+  ];
+  // Sectiunea e tinuta in stare (se schimba imediat, ca focusul sa poata fi mutat in ea) si
+  // copiata in adresa (care se actualizeaza cu o mica intarziere), ca "Inapoi" s-o pastreze.
+  const [section, setSectionState] = useState<ScanSection>(() => {
+    const requested = params.get('sectiune') as ScanSection | null;
+    return requested && sections.includes(requested)
+      ? requested
+      : (sections[0] ?? 'accesibilitate');
+  });
+
+  function setSection(next: ScanSection) {
+    setSectionState(next);
+    const search = new URLSearchParams(params);
+    if (next === sections[0]) search.delete('sectiune');
+    else search.set('sectiune', next);
+    setParams(search, { replace: true, preventScrollReset: true });
+  }
+
+  /** Din nota de la cazurile nedecise: trece la "Verificare manuala", cu focusul pe optiunea ei. */
+  function showManual() {
+    flushSync(() => setSection('verificare-manuala'));
+    document
+      .querySelector<HTMLInputElement>('input[name="sectiune-scanare"][value="verificare-manuala"]')
+      ?.focus();
+  }
+
   /**
    * Din "Verificare manuala": arata cazurile nedecise de scanare (filtrul lor din rezultate) si
    * muta focusul pe filtru, ca utilizatorul sa ajunga direct la lista lor.
    */
   function showUndecided() {
+    flushSync(() => setSection('accesibilitate'));
     const filter = document.querySelector<HTMLInputElement>(
       'input[name="categorie"][value="incomplete"]',
     );
@@ -120,62 +158,139 @@ function ScanView({ scan }: { scan: Scan }) {
         <StatusText scan={scan} />
       </div>
 
-      <ScanDetails scan={scan} />
-
-      {completed && checks.accessibility && (
-        <nav aria-label="Secțiunile rezultatelor" className="section-links">
-          <a href="#sumar">Accesibilitate</a>
-          <a href="#verificare-manuala">Verificare manuală</a>
-          {checks.layout && <a href="#aspect">Aspect și afișare</a>}
-        </nav>
-      )}
-
-      {completed && checks.accessibility && scan.summary && (
-        <section aria-labelledby="sumar" className="section">
-          <h2 id="sumar">Sumar</h2>
-          <ul className="summary-grid">
-            <SummaryCard
-              category="violation"
-              rules={scan.summary.violations}
-              elements={scan.summary.violationElements}
-            />
-            <SummaryCard
-              category="incomplete"
-              rules={scan.summary.incomplete}
-              elements={scan.summary.incompleteElements}
-            />
-            <SummaryCard category="pass" rules={scan.summary.passes} />
-            <SummaryCard category="inapplicable" rules={scan.summary.inapplicable} />
-          </ul>
-          <p className="notice notice--info">
-            Testarea automată găsește doar o parte din problemele de accesibilitate. Zero probleme
-            detectate <strong>nu</strong> înseamnă că pagina este conformă cu WCAG; unele aspecte
-            pot fi evaluate doar de un om.
-          </p>
-        </section>
+      {completed && sections.length > 1 && (
+        <SectionPicker scan={scan} sections={sections} current={section} onSelect={setSection} />
       )}
 
       {completed && checks.accessibility && (
-        <section aria-labelledby="rezultate" className="section">
-          <h2 id="rezultate">Rezultate pe reguli</h2>
-          {results.isPending && <Loading label="Se încarcă rezultatele..." />}
-          {results.isError && <ErrorMessage error={results.error} />}
-          {results.data && (
-            <ResultsExplorer
-              items={results.data.items}
-              screenshot={scan.screenshot}
-              legalProfileHref={`/proiecte/${scan.projectId}/profil-juridic`}
-            />
+        <div hidden={section !== 'accesibilitate'}>
+          {scan.summary && (
+            <section aria-labelledby="sumar" className="section">
+              <h2 id="sumar">Sumar</h2>
+              <ul className="summary-grid">
+                <SummaryCard
+                  category="violation"
+                  rules={scan.summary.violations}
+                  elements={scan.summary.violationElements}
+                />
+                <SummaryCard
+                  category="incomplete"
+                  rules={scan.summary.incomplete}
+                  elements={scan.summary.incompleteElements}
+                />
+                <SummaryCard category="pass" rules={scan.summary.passes} />
+                <SummaryCard category="inapplicable" rules={scan.summary.inapplicable} />
+              </ul>
+              <p className="notice notice--info">
+                Testarea automată găsește doar o parte din problemele de accesibilitate. Zero
+                probleme detectate <strong>nu</strong> înseamnă că pagina este conformă cu WCAG;
+                unele aspecte pot fi evaluate doar de un om.
+              </p>
+            </section>
           )}
-        </section>
+
+          <section aria-labelledby="rezultate" className="section">
+            <h2 id="rezultate">Rezultate pe reguli</h2>
+            {results.isPending && <Loading label="Se încarcă rezultatele..." />}
+            {results.isError && <ErrorMessage error={results.error} />}
+            {results.data && (
+              <ResultsExplorer
+                items={results.data.items}
+                screenshot={scan.screenshot}
+                legalProfileHref={`/proiecte/${scan.projectId}/profil-juridic`}
+                onShowManual={showManual}
+              />
+            )}
+          </section>
+        </div>
       )}
 
       {completed && checks.accessibility && (
-        <ManualReviewPanel scan={scan} onShowUndecided={showUndecided} />
+        <div hidden={section !== 'verificare-manuala'}>
+          <ManualReviewPanel scan={scan} onShowUndecided={showUndecided} />
+        </div>
       )}
 
-      {completed && checks.layout && <LayoutPanel scan={scan} />}
+      {completed && checks.layout && (
+        <div hidden={section !== 'aspect'}>
+          <LayoutPanel scan={scan} />
+        </div>
+      )}
+
+      <ScanDetails scan={scan} />
     </>
+  );
+}
+
+/** Sectiunile paginii unei scanari (valorile din adresa, ?sectiune=...). */
+type ScanSection = 'accesibilitate' | 'verificare-manuala' | 'aspect';
+
+/**
+ * Selectorul mare dintre sectiuni: un card pentru fiecare, cu o eticheta scurta (ce gasesti
+ * acolo: cate probleme, cat din verificarea manuala e facut, cate semnale de aspect).
+ */
+function SectionPicker({
+  scan,
+  sections,
+  current,
+  onSelect,
+}: {
+  scan: Scan;
+  sections: ScanSection[];
+  current: ScanSection;
+  onSelect: (next: ScanSection) => void;
+}) {
+  const problems = scan.summary?.violations;
+  const manual = scan.manual;
+  const signals = scan.layout ? scan.layout.visible + scan.layout.possible : null;
+  return (
+    <fieldset className="mode-picker section-picker">
+      <legend className="mode-picker__legend">Ce vrei să vezi?</legend>
+      <div className="mode-picker__options">
+        {sections.includes('accesibilitate') && (
+          <ModeOption
+            name="sectiune-scanare"
+            value="accesibilitate"
+            current={current}
+            onSelect={onSelect}
+            icon="access"
+            title="Accesibilitate"
+            badge={
+              problems === undefined
+                ? undefined
+                : `${problems} ${problems === 1 ? 'regulă cu probleme' : 'reguli cu probleme'}`
+            }
+            description="Rezultatele scanării automate: probleme detectate și cazuri nedecise, cu harta problemelor."
+          />
+        )}
+        {sections.includes('verificare-manuala') && (
+          <ModeOption
+            name="sectiune-scanare"
+            value="verificare-manuala"
+            current={current}
+            onSelect={onSelect}
+            icon="verify"
+            title="Verificare manuală"
+            badge={manual ? manualProgressLabel(manual) : undefined}
+            description="Cele 6 verificări pe care le faci tu pe această pagină: tastatura, focusul, textul alternativ, formularele, zoom-ul, titlurile."
+          />
+        )}
+        {sections.includes('aspect') && (
+          <ModeOption
+            name="sectiune-scanare"
+            value="aspect"
+            current={current}
+            onSelect={onSelect}
+            icon="devices"
+            title="Aspect și afișare"
+            badge={
+              signals === null ? undefined : `${signals} ${signals === 1 ? 'semnal' : 'semnale'}`
+            }
+            description="Cum se aranjează pagina pe ecrane de lățimi diferite (separat de accesibilitate)."
+          />
+        )}
+      </div>
+    </fieldset>
   );
 }
 
@@ -319,10 +434,13 @@ function ResultsExplorer({
   items,
   screenshot,
   legalProfileHref,
+  onShowManual,
 }: {
   items: RuleResult[];
   screenshot: ScreenshotInfo | null;
   legalProfileHref: string;
+  /** Trece la sectiunea "Verificare manuala". */
+  onShowManual: () => void;
 }) {
   const [params, setParams] = useSearchParams();
   // Harta problemelor: regula sub mouse, cea cu focus si cea deschisa (fixata).
@@ -493,7 +611,11 @@ function ResultsExplorer({
           Scanarea a găsit aceste elemente, dar nu poate decide singură dacă sunt o problemă (de
           exemplu, un text peste o imagine). Deschide fiecare regulă și confirmă cu ochiul. Pentru
           ce scanarea nu poate testa deloc (folosirea doar cu tastatura, sensul textului
-          alternativ), vezi <a href="#verificare-manuala">Verificare manuală</a>.
+          alternativ), vezi{' '}
+          <button type="button" className="button-link" onClick={onShowManual}>
+            Verificare manuală
+          </button>
+          .
         </p>
       )}
 

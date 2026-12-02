@@ -29,3 +29,6 @@ apps/api/src/generated/
 
 # Documentatia personala de invatare (doar locala)
 docs/
+
+# Memoria temporara a unei unelte de verificare a designului din editor (nu face parte din proiect)
+.impeccable/

@@ -38,6 +38,7 @@ import {
 import { AuditStatusBadge, ScanStatusBadge } from '../components/Badges';
 import { EmptyState, ErrorMessage, Loading } from '../components/Feedback';
 import { Icon, type IconName } from '../components/Icon';
+import { ModeOption } from '../components/ModeOption';
 import { ApplicabilityBadge } from '../components/LegalAssessmentView';
 import { PageHeading } from '../components/PageHeading';
 import { TextField } from '../components/TextField';
@@ -184,6 +185,7 @@ function NewCheck({ project }: { project: Project }) {
         <legend className="mode-picker__legend">Câte pagini?</legend>
         <div className="mode-picker__options">
           <ModeOption
+            name="mod-verificare"
             value="multi"
             current={mode}
             onSelect={(next) => update(next, checks)}
@@ -193,6 +195,7 @@ function NewCheck({ project }: { project: Project }) {
             description="Găsesc paginile site-ului (meniu, sitemap.xml) și îți propun un eșantion de până la 20. Tu confirmi lista."
           />
           <ModeOption
+            name="mod-verificare"
             value="single"
             current={mode}
             onSelect={(next) => update(next, checks)}
@@ -241,57 +244,6 @@ function CheckOption({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        aria-describedby={`${id}-descriere`}
-      />
-      <span className="mode-option__icon">
-        <Icon name={icon} />
-      </span>
-      <span className="mode-option__text">
-        <label htmlFor={id} className="mode-option__title">
-          {title}
-        </label>
-        {badge && <span className="mode-option__badge">{badge}</span>}
-        <span id={`${id}-descriere`} className="mode-option__description">
-          {description}
-        </span>
-      </span>
-      <span className="mode-option__check" aria-hidden="true" />
-    </div>
-  );
-}
-
-/**
- * O optiune a selectorului: un buton radio nativ (tastatura: sagetile schimba optiunea),
- * afisat ca un card. Eticheta radio-ului e doar titlul; descrierea e legata prin aria-describedby.
- */
-function ModeOption({
-  value,
-  current,
-  onSelect,
-  icon,
-  title,
-  badge,
-  description,
-}: {
-  value: CheckMode;
-  current: CheckMode;
-  onSelect: (value: CheckMode) => void;
-  icon: IconName;
-  title: string;
-  badge?: string;
-  description: string;
-}) {
-  const id = useId();
-  return (
-    <div className="mode-option">
-      <input
-        id={id}
-        className="mode-option__input"
-        type="radio"
-        name="mod-verificare"
-        value={value}
-        checked={current === value}
-        onChange={() => onSelect(value)}
         aria-describedby={`${id}-descriere`}
       />
       <span className="mode-option__icon">

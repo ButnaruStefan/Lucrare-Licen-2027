@@ -3248,13 +3248,9 @@ button:disabled {
   margin: 0.6rem 0 0;
 }
 
-/* Legaturile spre sectiunile paginii unei scanari (accesibilitate, aspect) */
-.section-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  margin: 1rem 0 0;
-  font-weight: 600;
+/* Selectorul sectiunilor de pe pagina unei scanari (accesibilitate, verificare manuala, aspect) */
+.section-picker {
+  margin: 1.5rem 0 0;
 }
 
 /* --- Aspect si afisare (pagina unei scanari) --- */

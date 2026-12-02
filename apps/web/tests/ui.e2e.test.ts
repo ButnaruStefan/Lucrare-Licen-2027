@@ -1034,20 +1034,44 @@ describe('verificarea aspectului paginii', () => {
     await dark.close();
   });
 
-  it('cu ambele verificari, pagina scanarii are legaturi spre cele doua sectiuni', async () => {
+  it('cu ambele verificari, un selector mare arata cate o sectiune; detaliile tehnice sunt la final', async () => {
     const both = makeScan({
       config: { ...makeScan().config, checks: { accessibility: true, layout: true } },
       layout: { visible: 1, possible: 1, info: 0, failed: false },
+      manual: { total: 6, completed: 2, autoNotApplicable: 1, pending: 3, failed: 0 },
     });
     await mockApi(page, { scanSequence: [both] });
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
 
-    const links = page.getByRole('navigation', { name: 'Secțiunile rezultatelor' });
-    await links.getByRole('link', { name: 'Accesibilitate' }).waitFor();
-    await links.getByRole('link', { name: 'Aspect și afișare' }).click();
-    await page.getByRole('heading', { level: 2, name: 'Aspect și afișare' }).waitFor();
+    const picker = page.getByRole('group', { name: 'Ce vrei să vezi?' });
+    await picker.waitFor();
+    // Implicit: accesibilitatea; celelalte sectiuni sunt ascunse
+    expect(await picker.getByRole('radio', { name: 'Accesibilitate' }).isChecked()).toBe(true);
     await page.getByRole('heading', { name: 'Rezultate pe reguli' }).waitFor();
-    expect(page.url()).toContain('#aspect');
+    expect(await page.getByRole('heading', { name: 'Aspect și afișare' }).isVisible()).toBe(false);
+    // Fiecare card are o eticheta scurta cu ce gasesti acolo
+    await picker.getByText('2 reguli cu probleme').waitFor();
+    await picker.getByText('2 din 5 verificări făcute').waitFor();
+    await picker.getByText('2 semnale').waitFor();
+    expect(await axeViolations()).toEqual([]);
+
+    // Din tastatura: sagetile trec la urmatoarea sectiune, pastrata in adresa
+    await picker.getByRole('radio', { name: 'Accesibilitate' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await page.getByRole('heading', { level: 2, name: 'Verificare manuală' }).waitFor();
+    expect(page.url()).toContain('sectiune=verificare-manuala');
+    expect(await page.getByRole('heading', { name: 'Rezultate pe reguli' }).isVisible()).toBe(
+      false,
+    );
+    await page.locator('label', { hasText: 'Aspect și afișare' }).click();
+    await page.getByRole('heading', { level: 2, name: 'Aspect și afișare' }).waitFor();
+    expect(page.url()).toContain('sectiune=aspect');
+
+    // Detaliile tehnice ale scanarii sunt ultimele pe pagina
+    const last = await page
+      .locator('main')
+      .evaluate((main) => main.lastElementChild?.textContent ?? '');
+    expect(last).toContain('Detalii tehnice ale scanării');
   });
 
   it('o verificare a aspectului esuata e explicata, fara sa strice restul', async () => {
@@ -1088,13 +1112,15 @@ describe('verificarea manuala', () => {
   /** Sectiunea unei verificari (un <details>), dupa titlul ei. */
   const check = (title: string) =>
     page.locator('details.manual-check', { has: page.getByText(title, { exact: true }) });
+  /** Alege sectiunea "Verificare manuala" din selectorul paginii scanarii. */
+  const openManual = () => page.locator('label', { hasText: 'Verificare manuală' }).click();
 
   it('arata cele 6 verificari, progresul, "nu se aplica" automat si titlurile paginii', async () => {
     await mockApi(page);
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    await openManual();
 
     await page.getByRole('heading', { level: 2, name: 'Verificare manuală' }).waitFor();
-    await page.getByRole('link', { name: 'Verificare manuală' }).waitFor();
     expect(await page.locator('details.manual-check').count()).toBe(6);
     // Pagina simulata nu are campuri de formular: o verificare nu se aplica (automat)
     await page.getByText('0 din 5 verificări făcute').waitFor();
@@ -1127,6 +1153,7 @@ describe('verificarea manuala', () => {
     const saves: Array<[string, unknown]> = [];
     await mockApi(page, { onManualSave: (id, body) => saves.push([id, body]) });
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    await openManual();
 
     const keyboard = check('Pagina se poate folosi doar cu tastatura');
     await keyboard.locator('summary').click();
@@ -1181,6 +1208,7 @@ describe('verificarea manuala', () => {
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
 
     // In "Verificare manuala": cate cazuri nedecise a lasat scanarea si drumul spre ele
+    await openManual();
     const panel = page.locator('section.manual-panel');
     await panel.getByText('1 regulă nedecisă (1 element)').waitFor();
     await panel.getByRole('button', { name: 'Vezi cazurile nedecise' }).click();
@@ -1188,10 +1216,15 @@ describe('verificarea manuala', () => {
     await expect.poll(() => filter.isChecked()).toBe(true);
     expect(await filter.evaluate((el) => el === document.activeElement)).toBe(true);
 
-    // Si invers: langa cazurile nedecise, legatura spre verificarea manuala
-    const back = page.getByRole('link', { name: 'Verificare manuală' }).last();
-    expect(await back.getAttribute('href')).toBe('#verificare-manuala');
+    expect(await page.getByRole('heading', { name: 'Rezultate pe reguli' }).isVisible()).toBe(true);
+
+    // Si invers: langa cazurile nedecise, butonul spre verificarea manuala
     expect(await axeViolations()).toEqual([]);
+    await page.getByRole('button', { name: 'Verificare manuală' }).click();
+    await page.getByRole('heading', { level: 2, name: 'Verificare manuală' }).waitFor();
+    const option = page.getByRole('radio', { name: 'Verificare manuală' });
+    expect(await option.isChecked()).toBe(true);
+    expect(await option.evaluate((el) => el === document.activeElement)).toBe(true);
   });
 
   it('pe pagina auditului, fiecare pagina arata progresul verificarii manuale', async () => {
