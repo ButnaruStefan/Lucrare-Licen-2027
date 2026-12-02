@@ -5,8 +5,8 @@
  *     meniul sau subsolul, venite din sablonul site-ului). Se repara o singura data.
  *     Sunt grupate pe reguli (un site real poate avea zeci de elemente comune la aceeasi
  *     regula, ex. contrastul culorilor): un card pe regula, cu primul element vizibil si
- *     restul intr-o sectiune pliabila. Problemele detectate apar inaintea celor de verificat.
- *   - "Pe reguli": fiecare regula cu probleme sau de verificat manual, cu numarul de pagini
+ *     restul intr-o sectiune pliabila. Problemele detectate apar inaintea celor nedecise.
+ *   - "Pe reguli": fiecare regula cu probleme sau nedecisa de scanare, cu numarul de pagini
  *     si de elemente; lista paginilor duce la scanarea fiecarei pagini (detaliile complete,
  *     remedierea si lantul de trasabilitate).
  *
@@ -65,7 +65,7 @@ export function AuditResultsView({ results }: { results: AuditResults }) {
           title={`${CATEGORY_LABELS.incomplete} (${incomplete.length})`}
           rules={incomplete}
           total={total}
-          empty="Niciun caz de verificat manual."
+          empty="Niciun caz nedecis de scanare."
         />
       </section>
     </>

@@ -384,7 +384,7 @@ describe('pagina scanarii', () => {
     await page.getByLabel('Arată și bunele practici').uncheck();
     await page.getByText('1 regulă afișată').waitFor();
 
-    await page.getByRole('radio', { name: /De verificat manual/ }).check();
+    await page.getByRole('radio', { name: /Nedecise de scanare/ }).check();
     await page.locator('.rule__id', { hasText: 'color-contrast' }).waitFor();
     expect(page.url()).toContain('categorie=incomplete');
 
@@ -477,7 +477,7 @@ describe('pagina scanarii', () => {
   });
 
   it('o regula prezenta in doua categorii spune unde mai apare si duce acolo', async () => {
-    // color-contrast: 2 elemente cu probleme sigure + 1 element de verificat manual (din RESULTS)
+    // color-contrast: 2 elemente cu probleme sigure + 1 element nedecis de scanare (din RESULTS)
     const contrastViolation = {
       ...RESULTS.find((r) => r.axeRuleId === 'color-contrast')!,
       id: 'r5',
@@ -505,12 +505,12 @@ describe('pagina scanarii', () => {
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
 
     const rule = page.locator('.rule', { hasText: 'contrast suficient' });
-    await rule.getByText('Apare și la „De verificat manual”: încă 1 element').waitFor();
+    await rule.getByText('Apare și la „Nedecise de scanare”: încă 1 element').waitFor();
     await rule.locator(':scope > details > summary').click();
     await rule.getByText('Pentru încă 1 element, axe-core nu a putut decide singur').waitFor();
     expect(await axeViolations()).toEqual([]);
 
-    await rule.getByRole('button', { name: 'Vezi „De verificat manual”' }).click();
+    await rule.getByRole('button', { name: 'Vezi „Nedecise de scanare”' }).click();
 
     // Lista trece la cealalta categorie, iar focusul ramane pe filtrul ei (nu se pierde).
     await page.getByText('1 regulă afișată').waitFor();
@@ -649,7 +649,7 @@ describe('harta problemelor', () => {
 
   it('arata ecranele separat, fiecare cu chenarele lui; o scanare veche are o singura imagine', async () => {
     await mockApi(page);
-    // "De verificat": elementul de contrast e in al doilea ecran
+    // "Nedecis": elementul de contrast e in al doilea ecran
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}?categorie=incomplete`);
     await map().waitFor();
     await map().getByText('Ecranul 1 din 2 · derulat la 0 px').waitFor();
@@ -1173,6 +1173,24 @@ describe('verificarea manuala', () => {
     await keyboard.getByText('Rezultatul a fost șters', { exact: false }).waitFor();
     await expect.poll(() => keyboard.locator('.badge').innerText()).toBe('De verificat');
     expect(saves.at(-1)).toEqual(['tastatura', null]);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it('legaturile dintre verificarea manuala si cazurile nedecise de scanare', async () => {
+    await mockApi(page);
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+
+    // In "Verificare manuala": cate cazuri nedecise a lasat scanarea si drumul spre ele
+    const panel = page.locator('section.manual-panel');
+    await panel.getByText('1 regulă nedecisă (1 element)').waitFor();
+    await panel.getByRole('button', { name: 'Vezi cazurile nedecise' }).click();
+    const filter = page.getByRole('radio', { name: /Nedecise de scanare/ });
+    await expect.poll(() => filter.isChecked()).toBe(true);
+    expect(await filter.evaluate((el) => el === document.activeElement)).toBe(true);
+
+    // Si invers: langa cazurile nedecise, legatura spre verificarea manuala
+    const back = page.getByRole('link', { name: 'Verificare manuală' }).last();
+    expect(await back.getAttribute('href')).toBe('#verificare-manuala');
     expect(await axeViolations()).toEqual([]);
   });
 

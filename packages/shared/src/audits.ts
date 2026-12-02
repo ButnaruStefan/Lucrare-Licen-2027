@@ -238,7 +238,7 @@ export type AuditList = z.infer<typeof auditListSchema>;
 
 const pageRefSchema = z.object({ scanId: z.string(), pageUrl: z.string() });
 
-/** O regula cu probleme (sau de verificat manual), adunata de pe toate paginile. */
+/** O regula cu probleme (sau nedecisa de scanare), adunata de pe toate paginile. */
 export const auditRuleSchema = z.object({
   axeRuleId: z.string(),
   category: z.enum(['violation', 'incomplete']),

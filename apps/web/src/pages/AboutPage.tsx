@@ -23,7 +23,12 @@ export function AboutPage() {
           </li>
           <li>
             Separă clar problemele detectate de cazurile pe care motorul nu le poate decide singur
-            („de verificat manual”).
+            („nedecise de scanare”).
+          </li>
+          <li>
+            Oferă o fișă de verificare manuală pe fiecare pagină (6 verificări, cu pașii din
+            ghidurile W3C), pentru ce scanarea nu poate testa deloc, de exemplu folosirea doar cu
+            tastatura.
           </li>
           <li>
             Păstrează configurația și versiunile folosite, ca rezultatele să fie reproductibile.

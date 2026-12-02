@@ -227,7 +227,7 @@ function AuditOverview({ audit, results }: { audit: Audit; results: AuditResults
               <dd>{count(violations)}</dd>
             </div>
             <div className="stat stat--incomplete">
-              <dt>Reguli de verificat manual</dt>
+              <dt>Reguli nedecise de scanare</dt>
               <dd>{count(incomplete)}</dd>
             </div>
             <div className={`stat ${manualFailed > 0 ? 'stat--violation' : ''}`}>
@@ -326,7 +326,8 @@ function PageRow({
                   {plural(page.summary.violations, 'problemă', 'probleme')}
                 </span>
                 <span className={`count ${page.summary.incomplete > 0 ? 'count--incomplete' : ''}`}>
-                  {page.summary.incomplete} de verificat
+                  {page.summary.incomplete}{' '}
+                  {page.summary.incomplete === 1 ? 'nedecisă' : 'nedecise'}
                 </span>
               </>
             )}

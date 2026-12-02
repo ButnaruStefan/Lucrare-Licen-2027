@@ -6,7 +6,7 @@
  *     (`ManualReviewPanel`);
  *   - aspectul paginii (separat de WCAG): sectiunea "Aspect si afisare" (`LayoutPanel`).
  * Sus apar legaturi spre sectiuni (accesibilitate, verificare manuala, aspect). Daca scanarea are captura paginii,
- * problemele si cazurile de verificat apar langa "harta problemelor" (`IssueMap`): regula
+ * problemele si cazurile nedecise de scanare apar langa "harta problemelor" (`IssueMap`): regula
  * de sub mouse, cu focus sau deschisa isi evidentiaza elementele pe captura. Daca pagina face parte dintr-un
  * audit, calea de navigare (breadcrumb) duce inapoi la audit, iar titlul e cel al paginii
  * (din meniul site-ului), cu adresa ei dedesubt; altfel titlul e data scanarii.
@@ -76,6 +76,23 @@ function ScanView({ scan }: { scan: Scan }) {
   // Pagina unui audit are titlul ei (din meniul site-ului); o scanare separata, doar data
   const audit = useAuditOfScan(scan.auditId);
   const label = audit.data ? auditPageTitles(audit.data.pages).get(scan.pageUrl) : undefined;
+
+  /**
+   * Din "Verificare manuala": arata cazurile nedecise de scanare (filtrul lor din rezultate) si
+   * muta focusul pe filtru, ca utilizatorul sa ajunga direct la lista lor.
+   */
+  function showUndecided() {
+    const filter = document.querySelector<HTMLInputElement>(
+      'input[name="categorie"][value="incomplete"]',
+    );
+    if (!filter) return;
+    filter.click();
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    document
+      .getElementById('rezultate')
+      ?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+    filter.focus({ preventScroll: true });
+  }
 
   return (
     <>
@@ -153,7 +170,9 @@ function ScanView({ scan }: { scan: Scan }) {
         </section>
       )}
 
-      {completed && checks.accessibility && <ManualReviewPanel scan={scan} />}
+      {completed && checks.accessibility && (
+        <ManualReviewPanel scan={scan} onShowUndecided={showUndecided} />
+      )}
 
       {completed && checks.layout && <LayoutPanel scan={scan} />}
     </>
@@ -327,7 +346,7 @@ function ResultsExplorer({
   }
 
   // Aceeasi regula in mai multe categorii (cu elemente diferite): doar problemele sigure si
-  // cazurile de verificat manual conteaza aici (regulile trecute nu pastreaza elemente).
+  // cazurile nedecise de scanare conteaza aici (regulile trecute nu pastreaza elemente).
   const categoriesByRule = new Map<string, OtherCategory[]>();
   for (const item of items) {
     if (item.category !== 'violation' && item.category !== 'incomplete') continue;
@@ -358,7 +377,7 @@ function ResultsExplorer({
         item.wcagCriteria.some((c) => c.includes(needle))),
   );
   const showImpactFilter = category === 'violation' || category === 'incomplete';
-  // Doar problemele si cazurile de verificat au elemente de aratat pe captura
+  // Doar problemele si cazurile nedecise au elemente de aratat pe captura
   const showMap = screenshot !== null && showImpactFilter && visible.length > 0;
   const numbered = visible.map((rule, i) => ({ rule, number: i + 1 }));
 
@@ -468,6 +487,15 @@ function ResultsExplorer({
       <p role="status" className="results-count">
         {visible.length === 1 ? '1 regulă afișată' : `${visible.length} reguli afișate`}
       </p>
+
+      {category === 'incomplete' && (
+        <p className="notice notice--info">
+          Scanarea a găsit aceste elemente, dar nu poate decide singură dacă sunt o problemă (de
+          exemplu, un text peste o imagine). Deschide fiecare regulă și confirmă cu ochiul. Pentru
+          ce scanarea nu poate testa deloc (folosirea doar cu tastatura, sensul textului
+          alternativ), vezi <a href="#verificare-manuala">Verificare manuală</a>.
+        </p>
+      )}
 
       {showMap && screenshot ? (
         <div className="results-layout">

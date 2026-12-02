@@ -4,7 +4,7 @@
  *
  * - Chenarele sunt desenate de interfata peste imagine (nu sunt "arse" in ea), in procente din
  *   dimensiunea capturii, deci se scaleaza corect pe orice ecran.
- * - Problemele detectate au chenar rosu continuu, cele de verificat manual chenar portocaliu
+ * - Problemele detectate au chenar rosu continuu, cele nedecise de scanare chenar portocaliu
  *   punctat (culoarea nu e singurul indiciu, WCAG 1.4.1); fiecare chenar are numarul regulii.
  * - Regula activa (mouse deasupra, focus sau regula deschisa in lista) isi evidentiaza
  *   elementele, celelalte se estompeaza, iar captura deruleaza pana la primul element.
@@ -170,7 +170,7 @@ export function IssueMap({
         </span>
         <span className="issue-map__legend" aria-hidden="true">
           <span className="issue-map__key issue-map__key--violation">Problemă detectată</span>
-          <span className="issue-map__key issue-map__key--incomplete">De verificat</span>
+          <span className="issue-map__key issue-map__key--incomplete">Nedecis</span>
         </span>
         {pageRules.length > 0 && (
           <span className="issue-map__page-rules" aria-hidden="true">

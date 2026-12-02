@@ -248,7 +248,7 @@ async function checkAccessibility(
 }
 
 /**
- * Selectorii elementelor afectate (probleme detectate si de verificat manual), fara dubluri,
+ * Selectorii elementelor afectate (probleme detectate si cazuri nedecise de scanare), fara dubluri,
  * in ordinea in care apar. Aceiasi selectori leaga apoi fiecare element de pozitia lui.
  */
 export function affectedTargets(raw: Pick<AxeResults, 'violations' | 'incomplete'>): unknown[] {

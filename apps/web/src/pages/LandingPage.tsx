@@ -251,8 +251,8 @@ function Honesty() {
         <div className="honesty__body">
           <p>
             Motorul axe-core verifică automat doar o parte din criteriile WCAG; restul cer ochiul
-            unui om. De aceea W4A vorbește despre „probleme detectate” și „de verificat manual”,
-            niciodată despre „conform” sau „încalcă legea”.
+            unui om. De aceea W4A vorbește despre „probleme detectate”, „nedecise de scanare” și
+            „verificare manuală”, niciodată despre „conform” sau „încalcă legea”.
           </p>
           <Link className="text-link" to="/despre">
             Citește ce face și ce nu face platforma <span aria-hidden="true">→</span>

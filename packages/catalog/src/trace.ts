@@ -32,7 +32,7 @@ export interface TraceInput {
   engineVersion: string | null; // ex. "axe-core 4.13.0"
   /**
    * Daca se adauga remedierea completa (implicit da). API-ul o cere doar pentru problemele
-   * detectate si cazurile de verificat manual; titlul si rezumatul in romana vin oricum.
+   * detectate si cazurile nedecise de scanare; titlul si rezumatul in romana vin oricum.
    */
   includeRemediation?: boolean;
   /** Evaluarea din profilul juridic al proiectului (lipseste daca nu a fost completat). */

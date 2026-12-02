@@ -61,14 +61,15 @@ export const EXCLUSION_LABELS: Record<ExclusionReason, string> = {
 
 export const CATEGORY_LABELS: Record<ResultCategory, string> = {
   violation: 'Probleme detectate',
-  incomplete: 'De verificat manual',
+  incomplete: 'Nedecise de scanare',
   pass: 'Reguli trecute',
   inapplicable: 'Nu se aplică',
 };
 
 export const CATEGORY_DESCRIPTIONS: Record<ResultCategory, string> = {
   violation: 'Reguli la care motorul automat a găsit probleme.',
-  incomplete: 'Cazuri pe care motorul nu le poate decide singur: e nevoie de verificare umană.',
+  incomplete:
+    'Elemente găsite de scanare, despre care nu poate decide singură dacă sunt o problemă: confirmă-le tu.',
   pass: 'Verificări automate trecute (nu înseamnă conformitate generală).',
   inapplicable: 'Reguli care nu se aplică acestei pagini.',
 };

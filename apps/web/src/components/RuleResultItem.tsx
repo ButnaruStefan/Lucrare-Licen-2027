@@ -102,7 +102,7 @@ export function RuleResultItem({
   const count = result.affectedElements.length;
   const remediation = result.trace.remediation;
   // Titlul si rezumatul in romana vin pentru toate regulile; remedierea completa doar pentru
-  // problemele detectate si cazurile de verificat manual.
+  // problemele detectate si cazurile nedecise de scanare.
   const titleRo = result.trace.axeRule.titleRo;
   const summaryRo = result.trace.axeRule.summaryRo;
   const token = tokenFor(result.impact, result.category);

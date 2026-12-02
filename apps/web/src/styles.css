@@ -3579,3 +3579,8 @@ button:disabled {
   font-size: 1rem;
   font-weight: 700;
 }
+
+.manual-panel__undecided {
+  margin: 1rem 0 0;
+  max-width: 48rem;
+}

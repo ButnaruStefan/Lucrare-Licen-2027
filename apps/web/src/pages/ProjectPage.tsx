@@ -593,7 +593,7 @@ function ScanHistory({ projectId }: { projectId: string }) {
                 <th scope="col">Verificări</th>
                 <th scope="col">Stare</th>
                 <th scope="col">Probleme detectate</th>
-                <th scope="col">De verificat manual</th>
+                <th scope="col">Nedecise de scanare</th>
                 <th scope="col">Semnale de aspect</th>
               </tr>
             </thead>

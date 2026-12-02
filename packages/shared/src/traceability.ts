@@ -90,7 +90,7 @@ export const traceSchema = z.object({
   }),
   /**
    * Remedierea completa (cum repari, exemplu, cum verifici). Trimisa doar pentru problemele
-   * detectate si cazurile de verificat manual: la regulile trecute nu e nimic de reparat.
+   * detectate si cazurile nedecise de scanare: la regulile trecute nu e nimic de reparat.
    */
   remediation: remediationSchema.nullable(),
   remediationStatus: z.string(),

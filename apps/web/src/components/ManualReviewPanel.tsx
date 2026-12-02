@@ -12,6 +12,9 @@
  * O verificare pe care pagina nu o contine (fara imagini, fara campuri) apare "Nu se aplica
  * (automat)", dar poate fi completata oricum (ex. un formular care apare abia la clic).
  *
+ * Daca scanarea a lasat cazuri nedecise (axe-core "incomplete"), sus apare cate sunt, cu un buton
+ * care duce la lista lor (filtrul "Nedecise de scanare" din rezultate): sunt tot de confirmat de om.
+ *
  * Accesibilitate: fiecare verificare e un <details>; rezultatul e un grup de butoane radio
  * (fieldset + legend); erorile sunt legate de campuri (aria-describedby, aria-invalid), iar
  * salvarea e anuntata de cititorul de ecran (role="status").
@@ -47,7 +50,16 @@ function rememberEvaluator(name: string) {
   }
 }
 
-export function ManualReviewPanel({ scan }: { scan: Scan }) {
+export function ManualReviewPanel({
+  scan,
+  onShowUndecided,
+}: {
+  scan: Scan;
+  /** Arata cazurile nedecise de scanare (filtrul lor din rezultatele pe reguli). */
+  onShowUndecided?: () => void;
+}) {
+  const undecided = scan.summary?.incomplete ?? 0;
+  const undecidedElements = scan.summary?.incompleteElements ?? 0;
   const manual = useManualChecks(scan.id, scan.status === 'completed');
 
   return (
@@ -59,6 +71,21 @@ export function ManualReviewPanel({ scan }: { scan: Scan }) {
         urmând pașii din ghidurile W3C. Rezultatele nu se completează niciodată automat și nu
         înseamnă că pagina e conformă.
       </p>
+      {undecided > 0 && (
+        <p className="manual-panel__undecided">
+          Pe lângă aceste 6 verificări, scanarea a lăsat pe această pagină{' '}
+          <strong>
+            {undecided} {undecided === 1 ? 'regulă nedecisă' : 'reguli nedecise'} (
+            {undecidedElements} {undecidedElements === 1 ? 'element' : 'elemente'})
+          </strong>
+          , pe care trebuie să {undecided === 1 ? 'o' : 'le'} confirmi tot tu.{' '}
+          {onShowUndecided && (
+            <button type="button" className="button-link" onClick={onShowUndecided}>
+              Vezi cazurile nedecise
+            </button>
+          )}
+        </p>
+      )}
       {manual.isPending && <Loading label="Se încarcă verificarea manuală..." />}
       {manual.isError && <ErrorMessage error={manual.error} />}
       {manual.data && <ManualReview scanId={scan.id} data={manual.data} />}
