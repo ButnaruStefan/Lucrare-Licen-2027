@@ -67,6 +67,11 @@ export const layoutDetailsSchema = z.object({
    * cautarea capetelor exacte nu s-a mai facut, pentru ca s-a terminat timpul verificarii.
    */
   approximate: z.boolean().optional(),
+  /**
+   * Captura nu s-a putut face: la momentul fotografierii, elementul nu se vedea in pagina (ex. un
+   * carusel care se roteste singur trecuse la alte carduri). Semnalul ramane valid.
+   */
+  captureSkipped: z.literal('not-visible').optional(),
 });
 export type LayoutDetails = z.infer<typeof layoutDetailsSchema>;
 

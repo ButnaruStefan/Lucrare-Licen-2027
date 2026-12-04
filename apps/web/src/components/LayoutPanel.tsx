@@ -138,6 +138,13 @@ function LayoutIssueItem({ issue }: { issue: LayoutIssue }) {
           <p>{info.explanation}</p>
           <IssueFacts issue={issue} />
           {issue.image && <IssueImage issue={issue} />}
+          {!issue.image && issue.details.captureSkipped && (
+            <p className="muted layout-issue__no-image">
+              Nu am putut face o captură: când am fotografiat pagina, elementul nu se mai vedea pe
+              ecran (de exemplu, un carusel care se rotește singur trecuse la alte carduri).
+              Verifică în modul responsive al browserului, la lățimea indicată.
+            </p>
+          )}
           {issue.elements.length > 0 && (
             <>
               <h3 className="layout-issue__heading">

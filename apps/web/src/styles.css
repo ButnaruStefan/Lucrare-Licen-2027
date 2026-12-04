@@ -3580,3 +3580,7 @@ button:disabled {
   margin: 1rem 0 0;
   max-width: 48rem;
 }
+
+.layout-issue__no-image {
+  font-size: 0.925rem;
+}

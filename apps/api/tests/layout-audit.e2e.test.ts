@@ -12,10 +12,11 @@
  *      taiat voit cu "...";
  *   7. media queries suprapuse (max-width: 768px si min-width: 768px) si breakpoint-urile;
  *   8. lipsa meta viewport;
- *   9. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
+ *   9. captura gaseste un element rescris de pagina sau o copie vizibila a lui (carusele);
+ *  10. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
  *      verificarea asteapta scriptul si gaseste capetele exacte ale intervalului (503-856 px),
  *      apoi pune la loc functiile paginii;
- *  10. tot fluxul (coada -> worker -> baza de date) cu doar verificarea aspectului: fara axe-core,
+ *  11. tot fluxul (coada -> worker -> baza de date) cu doar verificarea aspectului: fara axe-core,
  *      cu semnalele si capturile lor salvate.
  *
  * Are nevoie de browserul din BROWSER_CHANNEL (implicit Google Chrome instalat).
@@ -29,6 +30,7 @@ import { createFixturesServer } from '@ro-a11y/fixtures';
 import { createLogger } from '../src/lib/logger';
 import { BROWSER_CHANNELS, launchBrowser, type BrowserChannel } from '../src/scanner/browser';
 import { auditLayout, type LayoutAuditResult } from '../src/scanner/layout-audit';
+import { DESCRIBE_SCRIPT, MAX_ELEMENTS, MEASURE_SCRIPT } from '../src/scanner/layout-model';
 import { MAX_WIDTH, MIN_WIDTH } from '../src/scanner/layout-rules';
 import { processScan } from '../src/scans/process-scan';
 import { claimNextScan } from '../src/scans/queue';
@@ -263,6 +265,58 @@ describe('pagini cu scripturi care reactioneaza la redimensionare', () => {
     // Functiile paginii sunt puse la loc
     expect(await page.evaluate('window.setTimeout === window.__original')).toBe(true);
     expect(await page.evaluate('window.__w4aTimers === undefined')).toBe(true);
+  }, 60_000);
+});
+
+describe('pagini care isi refac elementele (captura)', () => {
+  it('captura gaseste elementul refacut sau o copie vizibila, dupa selector si text', async () => {
+    await page.setContent(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        .pista { position: relative; height: 60px; overflow: hidden; }
+        .card { position: absolute; top: 0; width: 200px; }
+      </style></head><body>
+      <div id="bara"><a href="#">Programări online</a></div>
+      <div class="pista">
+        <div class="card" style="left: -1000px"><h4>Anunț important</h4></div>
+        <div class="card" style="left: 20px"><h4>Anunț important</h4></div>
+      </div>
+      <div class="pista"><div class="card" style="left: -1000px"><h4>Fără copie</h4></div></div>
+      </body></html>`);
+    // Numerele elementelor, ca la masurare
+    await page.evaluate(`(${MEASURE_SCRIPT})(${MAX_ELEMENTS})`);
+    const ids = (await page.evaluate(`(() => {
+      const state = window.__w4aLayout;
+      const find = (el) => [...state.els].find(([, n]) => n === el)[0];
+      return [
+        find(document.querySelector('#bara a')),
+        find(document.querySelectorAll('.card h4')[0]),
+        find(document.querySelectorAll('.card h4')[2]),
+      ];
+    })()`)) as number[];
+    // Pagina rescrie bara: linkul vechi dispare, cel nou e identic
+    await page.evaluate(
+      `document.getElementById('bara').innerHTML = '<a href="#">Programări online</a>'`,
+    );
+
+    const fallbacks = [
+      { selector: '#bara > a', text: 'Programări online' },
+      { selector: 'div:nth-of-type(1) > div:nth-of-type(1) > h4', text: 'Anunț important' },
+      { selector: 'div:nth-of-type(2) > div > h4', text: 'Fără copie' },
+    ];
+    type Found = { box: [number, number, number, number] } | null;
+    const found = (await page.evaluate(
+      `(${DESCRIBE_SCRIPT})(${JSON.stringify(ids)}, ${JSON.stringify(fallbacks)})`,
+    )) as Found[];
+
+    // 1. linkul rescris e gasit (nodul nou, la locul lui)
+    expect(found[0]!.box[0]).toBeGreaterThanOrEqual(0);
+    // 2. cardul din afara ecranului: e folosita copia vizibila, cu acelasi text
+    expect(found[1]!.box[0]).toBeGreaterThanOrEqual(0);
+    // 3. fara copie vizibila: ramane elementul, in afara ecranului (captura va fi sarita)
+    expect(found[2]!.box[0]).toBeLessThan(0);
+    // Fara rezerve (ca la descrierea initiala), linkul vechi nu mai exista
+    const plain = (await page.evaluate(`(${DESCRIBE_SCRIPT})(${JSON.stringify(ids)})`)) as Found[];
+    expect(plain[0]).toBeNull();
   }, 60_000);
 });
 

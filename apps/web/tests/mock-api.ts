@@ -174,7 +174,7 @@ export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
       widthMin: 1040,
       widthMax: 1100,
       elements: [{ selector: '.card h4', htmlSnippet: '<h4>Iași Today</h4>', text: 'Iași Today' }],
-      details: { overflowPx: 14, approximate: true },
+      details: { overflowPx: 14, approximate: true, captureSkipped: 'not-visible' },
       image: null,
       boxes: [],
     },

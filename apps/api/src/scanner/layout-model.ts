@@ -368,8 +368,17 @@ export const SETTLE_SCRIPT = `async (resizeListeners) => {
  * (taiat), inceputul textului si pozitia in pagina, la latimea curenta: a continutului (`box`,
  * ex. randurile de text) si a elementului intreg (`elementBox`, ex. un container prea lat).
  * null = elementul nu mai exista in pagina.
+ *
+ * `fallbacks` (optional, aliniat cu `ids`): selectorul si textul elementului, calculate mai
+ * devreme. Unele scripturi refac elemente la schimbarea latimii (pe primaria-iasi.ro, caruselul
+ * Owl inlocuieste cardurile cu altele identice si tine copii ale lor, al caror numar depinde de
+ * latime): elementul vechi dispare. Atunci il cautam pe cel nou: intai dupa selector, daca are
+ * acelasi text; altfel, dintre elementele de acelasi tip cu acelasi text, pe cel care se vede
+ * cel mai mult in latimea ferestrei (copiile din afara ecranului ale caruselului nu se vad).
+ * Tot asa si cand elementul exista, dar nu se mai vede (un carusel care se roteste singur a
+ * trecut la alte carduri intre masurare si captura).
  */
-export const DESCRIBE_SCRIPT = `(ids) => {
+export const DESCRIBE_SCRIPT = `(ids, fallbacks) => {
   ${ID_HELPERS}
   const unique = (selector) => {
     try {
@@ -396,8 +405,49 @@ export const DESCRIBE_SCRIPT = `(ids) => {
     }
     return parts.join(" > ");
   };
-  return ids.map((id) => {
-    const el = state.els.get(id);
+  const norm = (t) => (t || "").trim().replace(/\s+/g, " ").slice(0, 120);
+  const textOf = (n) => norm(n.innerText || n.getAttribute("alt") || n.getAttribute("aria-label") ||
+    n.getAttribute("title") || n.value || "");
+  // Cat din element se vede pe orizontala, in latimea ferestrei (px patrati); pe verticala
+  // conteaza doar sa aiba inaltime (captura e a intregii pagini, deci si sub ecran se vede)
+  const shownArea = (n) => {
+    const r = n.getBoundingClientRect();
+    const w = Math.min(r.right, document.documentElement.clientWidth) - Math.max(r.left, 0);
+    return Math.max(0, w) * Math.max(0, r.height);
+  };
+  const replacement = (fallback) => {
+    if (!fallback) return null;
+    let bySelector = null;
+    try {
+      bySelector = document.querySelector(fallback.selector);
+    } catch (e) {
+      bySelector = null;
+    }
+    if (bySelector && (!fallback.text || textOf(bySelector) === fallback.text) && shownArea(bySelector) > 0) {
+      return bySelector;
+    }
+    if (!fallback.text) return bySelector && shownArea(bySelector) > 0 ? bySelector : null;
+    const tag = fallback.selector.split(">").pop().trim().split(/[:.#\[]/)[0] || "*";
+    let best = null;
+    let bestArea = 0;
+    for (const n of document.querySelectorAll(tag)) {
+      if (textOf(n) !== fallback.text) continue;
+      const area = shownArea(n);
+      if (area > bestArea) {
+        best = n;
+        bestArea = area;
+      }
+    }
+    return best;
+  };
+  return ids.map((id, i) => {
+    let el = state.els.get(id);
+    const fallback = fallbacks && fallbacks[i];
+    // Elementul a disparut sau nu se mai vede (ex. un carusel care s-a rotit): o copie vizibila
+    if (fallback && (!el || !el.isConnected || shownArea(el) === 0)) {
+      const copy = replacement(fallback);
+      if (copy) el = copy;
+    }
     if (!el || !el.isConnected) return null;
     const tag = el.tagName.toUpperCase();
     const own = MEDIA.has(tag) || CONTROL.has(tag) ? [] : textRects(el);

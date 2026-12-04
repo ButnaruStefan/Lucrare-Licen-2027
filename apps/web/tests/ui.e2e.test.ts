@@ -999,6 +999,10 @@ describe('verificarea aspectului paginii', () => {
     await page.getByText(`Am verificat pagina la ${LAYOUT.widths.length} lățimi`).waitFor();
     // Capetele cautate exact apar ca atare; cele necautate (limita de timp) sunt "aproximative"
     await page.getByText('aproximativ la lățimi între 1040 și 1100 px').waitFor();
+    // Semnalul fara captura (elementul nu se vedea la fotografiere) spune de ce
+    const noImage = page.locator('details.layout-issue', { hasText: 'aproximativ la lățimi' });
+    await noImage.locator('summary').click();
+    await noImage.getByText('Nu am putut face o captură', { exact: false }).waitFor();
 
     // Semnalul sigur: se deschide din tastatura si arata captura, elementul si sursa regulii
     const first = page.locator('.layout-issue__summary').first();

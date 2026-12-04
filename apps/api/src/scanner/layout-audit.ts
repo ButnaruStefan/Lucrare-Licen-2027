@@ -300,6 +300,7 @@ async function readPageInfo(
  * Descrie elementele fiecarui semnal si face capturile. Selectorii si textul nu depind de
  * latime (ii citim o data); pozitiile da, deci pentru fiecare captura fereastra revine la
  * latimea problemei. Elementele fixe (meniuri lipite, bannere) sunt ascunse in capturi.
+ * Fiecare captura e protejata separat: una nereusita nu le opreste pe celelalte.
  */
 async function describeAndCapture(
   page: Page,
@@ -337,65 +338,92 @@ async function describeAndCapture(
     };
   });
 
-  // Capturile: cele mai importante semnale (sunt deja ordonate), grupate pe latime
-  const toCapture = findings
+  // Capturile: cele mai importante semnale (sunt deja ordonate), grupate pe latime. Un semnal
+  // al carui element nu se vede la fotografiere (ex. un carusel care s-a rotit) nu ocupa un loc:
+  // incercam urmatoarele, pana la `maxScreenshots` capturi reusite (cel mult de doua ori atatea
+  // incercari, ca sa nu lungim verificarea).
+  const candidates = findings
     .map((f, index) => ({ f, index }))
     .filter(({ f }) => f.captureWidth !== null && f.ids.some((id) => described.has(id)))
-    .slice(0, maxScreenshots);
+    .slice(0, maxScreenshots * 2);
   const byWidth = new Map<number, Array<{ f: LayoutFinding; index: number }>>();
-  for (const item of toCapture) {
+  for (const item of candidates) {
     const list = byWidth.get(item.f.captureWidth!) ?? [];
     list.push(item);
     byWidth.set(item.f.captureWidth!, list);
   }
 
-  try {
-    for (const [width, items] of byWidth) {
+  let captured = 0;
+  for (const [width, items] of byWidth) {
+    if (captured >= maxScreenshots) break;
+    try {
       await resize(width);
       await page.evaluate(HIDE_OVERLAYS_SCRIPT);
       for (const { f, index } of items) {
-        const ids = f.ids.filter((id) => described.has(id));
-        const now = (await page.evaluate(
-          `(${DESCRIBE_SCRIPT})(${JSON.stringify(ids)})`,
-        )) as Array<Described | null>;
-        // Derularea: conteaza elementul intreg (ex. containerul prea lat), nu doar textul lui
-        const whole = f.kind === 'derulare-orizontala';
-        const boxes = now
-          .filter((d): d is Described => Boolean(d))
-          .map((d) => (whole ? d.elementBox : d.box));
-        if (boxes.length === 0) continue;
-        const pageSize = (await page.evaluate(
-          '[document.documentElement.scrollWidth, document.documentElement.scrollHeight, document.documentElement.clientWidth]',
-        )) as [number, number, number];
-        const crop = cropAround(boxes, pageSize[0], pageSize[1]);
-        if (!crop) continue;
-        const data = await page.screenshot({
-          type: 'jpeg',
-          quality: CROP_QUALITY,
-          fullPage: true,
-          clip: { x: crop[0], y: crop[1], width: crop[2], height: crop[3] },
-        });
-        const result = results[index]!;
-        result.image = {
-          data,
-          format: 'jpeg',
-          width: crop[2],
-          height: crop[3],
-          viewportWidth: width,
-        };
-        result.boxes = boxes.map((b) => toImageBox(b, crop)).filter((b): b is ElementBox => !!b);
-        if (f.kind === 'derulare-orizontala' || f.kind === 'taiat-la-marginea-paginii') {
-          const edge = pageSize[2] - crop[0];
-          if (edge > 0 && edge < crop[2]) result.details = { ...result.details, edgeX: edge };
+        if (captured >= maxScreenshots) break;
+        // O captura nereusita nu strica verificarea si nici celelalte capturi
+        try {
+          if (await captureFinding(page, f, results[index]!, described, width)) captured++;
+        } catch {
+          // semnalul ramane, fara imagine
         }
       }
-      await page.evaluate(RESTORE_SCRIPT);
+    } catch {
+      // latimea nu s-a putut pregati: trecem la urmatoarea
+    } finally {
+      await page.evaluate(RESTORE_SCRIPT).catch(() => {});
     }
-  } catch {
-    // O captura nereusita nu strica verificarea: semnalele raman, fara imagine
-    await page.evaluate(RESTORE_SCRIPT).catch(() => {});
   }
   return results;
+}
+
+/**
+ * Captura unui semnal, la latimea curenta a ferestrei: gaseste elementele (sau, daca pagina le-a
+ * refacut ori nu se mai vad, o copie vizibila a lor), decupeaza zona din jurul lor si o
+ * fotografiaza. false = elementul nu se vedea (motivul e trecut in detaliile semnalului).
+ */
+async function captureFinding(
+  page: Page,
+  f: LayoutFinding,
+  result: LayoutIssueResult,
+  described: Map<number, Described>,
+  width: number,
+): Promise<boolean> {
+  const ids = f.ids.filter((id) => described.has(id));
+  // Daca pagina a refacut elementul intre timp, il gasim dupa selector si text
+  const fallbacks = ids.map((id) => {
+    const d = described.get(id)!;
+    return { selector: d.selector, text: d.text };
+  });
+  const now = (await page.evaluate(
+    `(${DESCRIBE_SCRIPT})(${JSON.stringify(ids)}, ${JSON.stringify(fallbacks)})`,
+  )) as Array<Described | null>;
+  // Derularea: conteaza elementul intreg (ex. containerul prea lat), nu doar textul lui
+  const whole = f.kind === 'derulare-orizontala';
+  const boxes = now
+    .filter((d): d is Described => Boolean(d))
+    .map((d) => (whole ? d.elementBox : d.box));
+  const pageSize = (await page.evaluate(
+    '[document.documentElement.scrollWidth, document.documentElement.scrollHeight, document.documentElement.clientWidth]',
+  )) as [number, number, number];
+  const crop = boxes.length > 0 ? cropAround(boxes, pageSize[0], pageSize[1]) : null;
+  if (!crop) {
+    result.details = { ...result.details, captureSkipped: 'not-visible' };
+    return false;
+  }
+  const data = await page.screenshot({
+    type: 'jpeg',
+    quality: CROP_QUALITY,
+    fullPage: true,
+    clip: { x: crop[0], y: crop[1], width: crop[2], height: crop[3] },
+  });
+  result.image = { data, format: 'jpeg', width: crop[2], height: crop[3], viewportWidth: width };
+  result.boxes = boxes.map((b) => toImageBox(b, crop)).filter((b): b is ElementBox => !!b);
+  if (f.kind === 'derulare-orizontala' || f.kind === 'taiat-la-marginea-paginii') {
+    const edge = pageSize[2] - crop[0];
+    if (edge > 0 && edge < crop[2]) result.details = { ...result.details, edgeX: edge };
+  }
+  return true;
 }
 
 /** Zona capturii: chenarul tuturor elementelor, cu margine, in interiorul paginii. */
