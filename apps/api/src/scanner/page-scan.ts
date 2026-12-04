@@ -26,6 +26,7 @@ import type { PageFacts, ScanConfig, WcagProfile } from '@ro-a11y/shared';
 import type { RequestGuard } from '../safety/url-guard';
 import { capturePage, type PageCapture } from './capture';
 import { auditLayout, type LayoutAuditResult } from './layout-audit';
+import { TIMERS_INSTALL_SCRIPT } from './layout-model';
 import { collectPageFacts } from './page-facts';
 import {
   applyContrastRecheck,
@@ -283,6 +284,10 @@ export async function openGuardedPage<T>(
     acceptDownloads: false, //nu descarcam fisiere
     serviceWorkers: 'block', //blocam worker-ii (serviciile web)
   });
+  // Verificarea aspectului tine pagina pe loc (caruselele nu se rotesc cat masuram): urmarirea
+  // timerelor trebuie pusa inainte de scripturile paginii, ca sa vada si timerele pornite la
+  // incarcare. Pana la verificarea aspectului, pagina merge exact ca inainte.
+  if (config.checks.layout) await context.addInitScript(TIMERS_INSTALL_SCRIPT);
 
   try {
     // Fiecare cerere HTTP a paginii trece prin paznic.

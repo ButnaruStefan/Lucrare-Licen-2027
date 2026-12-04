@@ -8,13 +8,17 @@
  *   - MEASURE_IDS_SCRIPT: la fel, dar doar pentru cateva elemente (cautarea capetelor exacte);
  *   - TIMERS_*_SCRIPT, SETTLE_SCRIPT: dupa schimbarea latimii, asteapta ca pagina sa se
  *                       rearanjeze, doar cat e nevoie (urmareste timerele scurte ale paginii);
+ *                       tin pagina pe loc cat dureaza verificarea (caruselele nu se rotesc);
+ *   - REVEAL_SCRIPT:    aduce un element pe ecran si asteapta efectele de aparitie la derulare;
+ *   - VISIBILITY_SCRIPT: ascunde sau readuce temporar elemente (verificarea vizuala);
  *   - DESCRIBE_SCRIPT:  pentru elementele dintr-un semnal: selectorul CSS, fragmentul HTML, textul
  *                       si pozitia lor (pentru captura);
  *   - META_VIEWPORT_SCRIPT: continutul etichetei <meta name="viewport"> (null = lipseste).
  *
  * Elementele primesc un numar tinut minte in pagina (acelasi la toate latimile), ca masuratorile
- * de la latimi diferite sa poata fi comparate. DOM-ul paginii nu e modificat (nici un atribut nou);
- * singura schimbare e window.setTimeout, inlocuit temporar si pus la loc la final.
+ * de la latimi diferite sa poata fi comparate. DOM-ul paginii nu primeste atribute noi. Schimbari
+ * temporare, puse la loc: setTimeout / setInterval (timerele lungi amanate), animatiile infinite
+ * (pe pauza) si, la verificarea vizuala, `visibility` pe elementele unui semnal.
  * Scripturile sunt texte (nu functii TypeScript), ca sa ruleze exact asa in browser.
  */
 
@@ -36,6 +40,18 @@ export const MAX_SETTLE_MS = 1000;
  * un script care si-a pastrat functia setTimeout originala): asteptarea fixa de dinainte.
  */
 export const FALLBACK_SETTLE_MS = 150;
+
+/**
+ * Timerele de cel putin atat le amanam cat dureaza verificarea aspectului (alegere proprie): asa
+ * se programeaza derularea automata a caruselelor (pe primaria-iasi.ro, la ~5 s). Altfel
+ * caruselul se roteste intre masurare si captura, iar cardul masurat nu se mai vede.
+ */
+export const FREEZE_MIN_DELAY_MS = 1000;
+/**
+ * Cat asteptam dupa ce aducem un element pe ecran, pentru efectele de aparitie la derulare
+ * (aceeasi valoare ca la captura hartii problemelor, D-084).
+ */
+export const REVEAL_SETTLE_MS = 300;
 
 /** Numarul elementelor, tinut minte in pagina (functia comuna a scripturilor de mai jos). */
 const ID_HELPERS = `
@@ -101,8 +117,10 @@ const MEASURE_HELPERS = `
   const vw = root.clientWidth;
   const ROOT_CTX = {
     parent: null, fixed: false, ellipsis: false, opacityZero: false, opacity: 1,
-    clips: [], clip: null, inScroller: false, wide: false,
+    clips: [], clip: null, inScroller: false, wide: false, clipAncestors: [],
   };
+  // Caseta trece de marginea din stanga sau din dreapta a containerului care taie
+  const crossesX = (b, clipBox) => b[0] < clipBox[0] - 3 || b[0] + b[2] > clipBox[0] + clipBox[2] + 3;
   // Elementele care ies din fereastra spre dreapta (completat de step, folosit de MEASURE_SCRIPT)
   const overflowing = [];
 
@@ -175,6 +193,8 @@ const MEASURE_HELPERS = `
       for (const c of myClips) visible = visible.map((r) => inter(r, c)).filter(Boolean);
       const id = idOf(el);
       const alpha = kind === "text" ? colorAlpha(s.color) : 1;
+      // Stramosii dintre element si containerul care il taie (doar cand nu se taie singur)
+      const carriers = myClip === ctx.clip ? ctx.clipAncestors : [];
       entry = {
         id,
         parent: ctx.parent,
@@ -187,6 +207,7 @@ const MEASURE_HELPERS = `
         rects,
         visible,
         clip: myClip,
+        carriedX: !!myClip && carriers.some((b) => crossesX(b, myClip.box)),
       };
       parent = id;
     }
@@ -196,14 +217,86 @@ const MEASURE_HELPERS = `
     // Copiii sunt taiati de acest element (daca are overflow), ca si de stramosii lui
     const inScroller = ctx.inScroller ||
       (el !== root && el !== body && (s.overflowX === "auto" || s.overflowX === "scroll"));
+    // Copiii unui container nou care taie pornesc fara stramosi; altfel se adauga acest element
+    const clipAncestors = ownClip !== ctx.clip ? [] : ctx.clipAncestors.concat([box]);
     return {
       entry,
-      next: { parent, fixed, ellipsis, opacityZero, opacity, clips: ownClips, clip: ownClip, inScroller, wide },
+      next: { parent, fixed, ellipsis, opacityZero, opacity, clips: ownClips, clip: ownClip, inScroller, wide, clipAncestors },
     };
   }
 
   const scroller = document.scrollingElement || root;
   const pageInfo = () => ({ viewportWidth: vw, scrollWidth: scroller.scrollWidth, rootClipsX });
+`;
+
+/**
+ * Gasirea unui element dupa numarul lui, cu rezerve (`fallback`: selectorul si textul lui,
+ * calculate mai devreme). Unele scripturi refac elemente la schimbarea latimii (pe
+ * primaria-iasi.ro, caruselul Owl inlocuieste cardurile cu altele identice si tine copii ale lor),
+ * iar caruselele se rotesc: elementul vechi dispare sau nu se mai vede. Atunci il cautam pe cel
+ * nou: intai dupa selector, daca are acelasi text si acelasi context; altfel, dintre elementele de
+ * acelasi tip cu acelasi text si context, pe cel care se vede cel mai mult in latimea ferestrei.
+ * Contextul (textul cardului din jur) conteaza: pe primaria-iasi.ro, eticheta "Iasi Today" e pe
+ * fiecare card, iar fara el am fi masurat eticheta altui card. Foloseste ID_HELPERS.
+ */
+const RESOLVE_HELPERS = `
+  const norm = (t) => (t || "").trim().replace(/\\s+/g, " ").slice(0, 120);
+  const textOf = (n) => norm(n.innerText || n.getAttribute("alt") || n.getAttribute("aria-label") ||
+    n.getAttribute("title") || n.value || "");
+  // Cat din element se vede pe orizontala, in latimea ferestrei (px patrati); pe verticala
+  // conteaza doar sa aiba inaltime (captura e a intregii pagini, deci si sub ecran se vede)
+  const shownArea = (n) => {
+    const r = n.getBoundingClientRect();
+    const w = Math.min(r.right, document.documentElement.clientWidth) - Math.max(r.left, 0);
+    return Math.max(0, w) * Math.max(0, r.height);
+  };
+  // Contextul: textul celui mai apropiat stramos care contine mai mult decat elementul (ex. pentru
+  // eticheta "Iasi Today", cardul ei, cu titlul). Deosebeste elementele cu acelasi text din
+  // carduri diferite; copiile aceluiasi card (ale unui carusel) au acelasi context.
+  const contextOf = (n) => {
+    const own = textOf(n);
+    for (let a = n.parentElement; a && a !== document.body; a = a.parentElement) {
+      const text = textOf(a);
+      if (text !== own) return text;
+    }
+    return "";
+  };
+  const matches = (n, fallback) =>
+    (!fallback.text || textOf(n) === fallback.text) &&
+    (fallback.context === undefined || contextOf(n) === fallback.context);
+  const replacement = (fallback) => {
+    let bySelector = null;
+    try {
+      bySelector = document.querySelector(fallback.selector);
+    } catch (e) {
+      bySelector = null;
+    }
+    if (bySelector && matches(bySelector, fallback) && shownArea(bySelector) > 0) {
+      return bySelector;
+    }
+    if (!fallback.text) return bySelector && shownArea(bySelector) > 0 ? bySelector : null;
+    const tag = fallback.selector.split(">").pop().trim().split(/[:.#\\[]/)[0] || "*";
+    let best = null;
+    let bestArea = 0;
+    for (const n of document.querySelectorAll(tag)) {
+      if (!matches(n, fallback)) continue;
+      const area = shownArea(n);
+      if (area > bestArea) {
+        best = n;
+        bestArea = area;
+      }
+    }
+    return best;
+  };
+  // Elementul cu numarul dat sau, daca a disparut ori nu se mai vede, o copie vizibila
+  const resolve = (id, fallback) => {
+    let el = state.els.get(id);
+    if (fallback && (!el || !el.isConnected || shownArea(el) === 0)) {
+      const copy = replacement(fallback);
+      if (copy) el = copy;
+    }
+    return el && el.isConnected ? el : null;
+  };
 `;
 
 /** Toata pagina, la latimea curenta (cel mult `maxElements` elemente cu continut). */
@@ -238,14 +331,17 @@ export const MEASURE_SCRIPT = `(maxElements) => {
  * capetelor exacte ale unui interval, unde masurarea intregii pagini ar fi prea lenta. Fiecare
  * element e masurat exact ca in MEASURE_SCRIPT, parcurgand doar drumul de la <body> la el
  * (contextul mostenit de la stramosi). Un element care nu se vede lipseste din raspuns.
+ * `fallbacks` (optional): selectorul si textul fiecaruia, pentru elementele refacute de pagina
+ * (vezi RESOLVE_HELPERS); copia gasita e raportata cu numarul elementului cerut.
  */
-export const MEASURE_IDS_SCRIPT = `(ids) => {
+export const MEASURE_IDS_SCRIPT = `(ids, fallbacks) => {
   ${ID_HELPERS}
   ${MEASURE_HELPERS}
+  ${RESOLVE_HELPERS}
   const out = [];
-  for (const id of ids) {
-    const el = state.els.get(id);
-    if (!el || !el.isConnected || !body) continue;
+  for (const [i, id] of ids.entries()) {
+    const el = resolve(id, fallbacks && fallbacks[i]);
+    if (!el || !body) continue;
     const chain = [];
     let n = el;
     while (n && n !== body) {
@@ -259,7 +355,8 @@ export const MEASURE_IDS_SCRIPT = `(ids) => {
       const result = step(node, ctx);
       if (!result) break;
       if (node === el) {
-        if (result.entry) out.push(result.entry);
+        // O copie gasita dupa rezerve pastreaza numarul elementului cerut
+        if (result.entry) out.push({ ...result.entry, id });
         break;
       }
       if (!result.next) break;
@@ -270,11 +367,15 @@ export const MEASURE_IDS_SCRIPT = `(ids) => {
 }`;
 
 /**
- * Urmarirea timerelor paginii (instalata o data, inainte de masuratori). Inlocuieste
- * window.setTimeout cu o varianta care tine minte timerele scurte (<= MAX_TRACKED_DELAY_MS)
- * programate imediat dupa o redimensionare (de scripturile care reactioneaza la ea), pana cand
- * ruleaza; restul se comporta exact ca inainte.
- * TIMERS_RESTORE_SCRIPT pune functiile originale la loc, la final.
+ * Urmarirea timerelor paginii. Pusa inainte de incarcarea paginii (`addInitScript`, in
+ * `page-scan.ts`), ca sa vada si timerele pornite de pagina la incarcare (ex. rotirea unui
+ * carusel, cu setInterval); daca lipseste, auditul o instaleaza el, mai tarziu. Inlocuieste
+ * functiile de timer cu variante care:
+ *   - tin minte timerele scurte (<= MAX_TRACKED_DELAY_MS) programate imediat dupa o
+ *     redimensionare (de scripturile care reactioneaza la ea), pana cand ruleaza;
+ *   - tin minte timerele lungi (>= FREEZE_MIN_DELAY_MS) inca active, ca TIMERS_FREEZE_SCRIPT
+ *     sa le poata opri.
+ * In rest se comporta exact ca inainte. TIMERS_RESTORE_SCRIPT pune functiile originale la loc.
  */
 export const TIMERS_INSTALL_SCRIPT = `(() => {
   if (window.__w4aTimers) return;
@@ -282,10 +383,48 @@ export const TIMERS_INSTALL_SCRIPT = `(() => {
     on: false,
     seen: 0,
     pending: new Set(),
+    frozen: false,
+    deferred: new Map(),
+    nextDeferred: -1,
+    paused: [],
+    live: new Map(),
     setTimeout: window.setTimeout,
     clearTimeout: window.clearTimeout,
+    setInterval: window.setInterval,
+    clearInterval: window.clearInterval,
+  };
+  // Un timer lung, cat timp verificarea tine pagina pe loc: il pastram si il programam la final
+  const defer = (kind, fn, delay, args) => {
+    const id = t.nextDeferred--;
+    t.deferred.set(id, { kind, fn, delay, args });
+    return id;
+  };
+  const isLong = (fn, delay) => typeof fn === "function" && (Number(delay) || 0) >= ${FREEZE_MIN_DELAY_MS};
+  const long = (fn, delay) => t.frozen && isLong(fn, delay);
+  window.setInterval = function (fn, delay, ...args) {
+    if (long(fn, delay)) return defer("interval", fn, delay, args);
+    const id = t.setInterval.call(window, fn, delay, ...args);
+    // Un interval lung pornit inainte de inghetare: il tinem minte, ca sa-l putem opri
+    if (isLong(fn, delay)) t.live.set(id, { kind: "interval", fn, delay, args });
+    return id;
+  };
+  window.clearInterval = function (id) {
+    if (t.deferred.delete(id)) return;
+    t.live.delete(id);
+    return t.clearInterval.call(window, id);
   };
   window.setTimeout = function (fn, delay, ...args) {
+    if (long(fn, delay)) return defer("timeout", fn, delay, args);
+    if (isLong(fn, delay)) {
+      let id;
+      const wrapped = function () {
+        t.live.delete(id);
+        return fn.apply(this, arguments);
+      };
+      id = t.setTimeout.call(window, wrapped, delay, ...args);
+      t.live.set(id, { kind: "timeout", fn, delay, args });
+      return id;
+    }
     if (!t.on || typeof fn !== "function" || (Number(delay) || 0) > ${MAX_TRACKED_DELAY_MS}) {
       return t.setTimeout.call(window, fn, delay, ...args);
     }
@@ -300,10 +439,41 @@ export const TIMERS_INSTALL_SCRIPT = `(() => {
     return id;
   };
   window.clearTimeout = function (id) {
+    if (t.deferred.delete(id)) return;
     t.pending.delete(id);
+    t.live.delete(id);
     return t.clearTimeout.call(window, id);
   };
   window.__w4aTimers = t;
+})()`;
+
+/**
+ * Tine pagina pe loc cat dureaza verificarea aspectului: timerele lungi (>= FREEZE_MIN_DELAY_MS,
+ * ex. rotirea automata a unui carusel) sunt oprite si amanate (si cele deja pornite, daca
+ * urmarirea a fost instalata la incarcarea paginii; si cele noi), iar animatiile CSS infinite
+ * (ex. o banda care se misca la nesfarsit) sunt puse pe pauza. TIMERS_RESTORE_SCRIPT le porneste
+ * la loc. Un timer amanat isi pastreaza numarul, ca pagina sa-l poata anula in continuare.
+ */
+export const TIMERS_FREEZE_SCRIPT = `(() => {
+  const t = window.__w4aTimers;
+  if (!t) return;
+  t.frozen = true;
+  for (const [id, timer] of t.live) {
+    (timer.kind === "interval" ? t.clearInterval : t.clearTimeout).call(window, id);
+    t.deferred.set(id, timer);
+  }
+  t.live.clear();
+  for (const animation of document.getAnimations()) {
+    try {
+      const iterations = animation.effect && animation.effect.getComputedTiming().iterations;
+      if (iterations === Infinity && animation.playState === "running") {
+        animation.pause();
+        t.paused.push(animation);
+      }
+    } catch (e) {
+      // animatie care nu poate fi oprita: o lasam asa
+    }
+  }
 })()`;
 
 export const TIMERS_RESTORE_SCRIPT = `(() => {
@@ -311,7 +481,49 @@ export const TIMERS_RESTORE_SCRIPT = `(() => {
   if (!t) return;
   window.setTimeout = t.setTimeout;
   window.clearTimeout = t.clearTimeout;
+  window.setInterval = t.setInterval;
+  window.clearInterval = t.clearInterval;
+  // Timerele amanate si animatiile oprite pornesc la loc
+  for (const { kind, fn, delay, args } of t.deferred.values()) {
+    try {
+      (kind === "interval" ? t.setInterval : t.setTimeout).call(window, fn, delay, ...args);
+    } catch (e) {
+      // timer care nu mai poate fi programat: il lasam
+    }
+  }
+  for (const animation of t.paused) {
+    try {
+      animation.play();
+    } catch (e) {
+      // animatie care nu mai exista: o lasam
+    }
+  }
   delete window.__w4aTimers;
+})()`;
+
+/**
+ * Rotirea caruselelor: ruleaza o data timerele lungi oprite de TIMERS_FREEZE_SCRIPT (ex. "treci la
+ * cardul urmator", la fiecare cateva secunde), ca si cum ar fi venit momentul lor; pagina ramane
+ * apoi tot pe loc. Un timer simplu (setTimeout) ruleaza o singura data, deci iese din lista; daca
+ * se reprogrameaza (rotire facuta cu setTimeout in lant), noul timer e oprit si el, pentru rotirea
+ * urmatoare. Intervalele raman in lista (pornesc la final, ca toate).
+ * Intoarce cate timere au rulat (0 = pagina nu are nimic de rotit). Asteptarea dupa rotire (pana
+ * se aseaza cardurile) o face SETTLE_SCRIPT.
+ */
+export const ADVANCE_SCRIPT = `(() => {
+  const t = window.__w4aTimers;
+  if (!t || !t.frozen) return 0;
+  let ran = 0;
+  for (const [id, timer] of [...t.deferred]) {
+    if (timer.kind === "timeout") t.deferred.delete(id);
+    try {
+      timer.fn.apply(window, timer.args);
+    } catch (e) {
+      // un timer care da eroare: il lasam, ca pagina
+    }
+    ran++;
+  }
+  return ran;
 })()`;
 
 /** Chemat chiar inainte de redimensionare: de acum tinem minte timerele noi. */
@@ -356,11 +568,82 @@ export const SETTLE_SCRIPT = `async (resizeListeners) => {
     try {
       const end = animation.effect && animation.effect.getComputedTiming().endTime;
       if (animation.playState !== "finished" && Number.isFinite(end)) animation.finish();
+      else if (t && t.frozen && animation.playState === "running") {
+        animation.pause();
+        t.paused.push(animation);
+      }
     } catch (e) {
       // animatie care nu poate fi terminata: o lasam asa
     }
   }
   await frame();
+}`;
+
+/**
+ * Aduce pe ecran primul element gasit dintre cele date (cu rezervele lor, vezi RESOLVE_HELPERS),
+ * centrat pe verticala, prin derularea ferestrei paginii (nu si a containerelor), apoi asteapta efectele de aparitie la derulare: doua cadre,
+ * REVEAL_SETTLE_MS, animatiile finite duse la final. false = niciun element nu a fost gasit.
+ * Asa vedem elementul cum il vede omul: unele site-uri tin sectiunile de sub ecran estompate si
+ * deplasate pana ajungi la ele (pe cvisor.ro, un panou cu transparenta 0,3, mutat 62 px).
+ */
+export const REVEAL_SCRIPT = `async (ids, fallbacks) => {
+  ${ID_HELPERS}
+  ${RESOLVE_HELPERS}
+  let target = null;
+  for (const [i, id] of ids.entries()) {
+    target = resolve(id, fallbacks && fallbacks[i]);
+    if (target) break;
+  }
+  if (!target) return false;
+  // Doar fereastra paginii, nu si containerele elementului: scrollIntoView ar derula si un
+  // container cu overflow: hidden, aducand "la vedere" exact continutul pe care il taie
+  const r = target.getBoundingClientRect();
+  window.scrollTo({
+    top: Math.max(0, window.scrollY + r.top + r.height / 2 - window.innerHeight / 2),
+    left: window.scrollX,
+    behavior: "instant",
+  });
+  const t = window.__w4aTimers;
+  const sleep = (ms) => new Promise((done) => ((t && t.setTimeout) || setTimeout).call(window, done, ms));
+  const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+  await frame();
+  await frame();
+  await sleep(${REVEAL_SETTLE_MS});
+  for (const animation of document.getAnimations()) {
+    try {
+      const end = animation.effect && animation.effect.getComputedTiming().endTime;
+      if (animation.playState !== "finished" && Number.isFinite(end)) animation.finish();
+    } catch (e) {
+      // animatie care nu poate fi terminata: o lasam asa
+    }
+  }
+  await frame();
+  return true;
+}`;
+
+/**
+ * Ascunde (`hide` = true) sau readuce elementele date (cu rezervele lor, vezi RESOLVE_HELPERS),
+ * prin `visibility: hidden`: elementul dispare din imagine, dar pagina nu se rearanjeaza (isi
+ * pastreaza locul). Folosit de verificarea vizuala a suprapunerilor (`visual-check.ts`): o poza cu
+ * elementul si una fara el arata daca el chiar se vede. Valoarea initiala e pusa la loc exact.
+ */
+export const VISIBILITY_SCRIPT = `(ids, fallbacks, hide) => {
+  ${ID_HELPERS}
+  ${RESOLVE_HELPERS}
+  const saved = state.visibility || (state.visibility = new Map());
+  for (const [i, id] of ids.entries()) {
+    const el = resolve(id, fallbacks && fallbacks[i]);
+    if (!el) continue;
+    if (hide) {
+      if (!saved.has(el)) saved.set(el, el.style.getPropertyValue("visibility"));
+      el.style.setProperty("visibility", "hidden", "important");
+    } else if (saved.has(el)) {
+      const before = saved.get(el);
+      if (before) el.style.setProperty("visibility", before);
+      else el.style.removeProperty("visibility");
+      saved.delete(el);
+    }
+  }
 }`;
 
 /**
@@ -380,6 +663,7 @@ export const SETTLE_SCRIPT = `async (resizeListeners) => {
  */
 export const DESCRIBE_SCRIPT = `(ids, fallbacks) => {
   ${ID_HELPERS}
+  ${RESOLVE_HELPERS}
   const unique = (selector) => {
     try {
       return document.querySelectorAll(selector).length === 1;
@@ -405,50 +689,9 @@ export const DESCRIBE_SCRIPT = `(ids, fallbacks) => {
     }
     return parts.join(" > ");
   };
-  const norm = (t) => (t || "").trim().replace(/\s+/g, " ").slice(0, 120);
-  const textOf = (n) => norm(n.innerText || n.getAttribute("alt") || n.getAttribute("aria-label") ||
-    n.getAttribute("title") || n.value || "");
-  // Cat din element se vede pe orizontala, in latimea ferestrei (px patrati); pe verticala
-  // conteaza doar sa aiba inaltime (captura e a intregii pagini, deci si sub ecran se vede)
-  const shownArea = (n) => {
-    const r = n.getBoundingClientRect();
-    const w = Math.min(r.right, document.documentElement.clientWidth) - Math.max(r.left, 0);
-    return Math.max(0, w) * Math.max(0, r.height);
-  };
-  const replacement = (fallback) => {
-    if (!fallback) return null;
-    let bySelector = null;
-    try {
-      bySelector = document.querySelector(fallback.selector);
-    } catch (e) {
-      bySelector = null;
-    }
-    if (bySelector && (!fallback.text || textOf(bySelector) === fallback.text) && shownArea(bySelector) > 0) {
-      return bySelector;
-    }
-    if (!fallback.text) return bySelector && shownArea(bySelector) > 0 ? bySelector : null;
-    const tag = fallback.selector.split(">").pop().trim().split(/[:.#\[]/)[0] || "*";
-    let best = null;
-    let bestArea = 0;
-    for (const n of document.querySelectorAll(tag)) {
-      if (textOf(n) !== fallback.text) continue;
-      const area = shownArea(n);
-      if (area > bestArea) {
-        best = n;
-        bestArea = area;
-      }
-    }
-    return best;
-  };
   return ids.map((id, i) => {
-    let el = state.els.get(id);
-    const fallback = fallbacks && fallbacks[i];
-    // Elementul a disparut sau nu se mai vede (ex. un carusel care s-a rotit): o copie vizibila
-    if (fallback && (!el || !el.isConnected || shownArea(el) === 0)) {
-      const copy = replacement(fallback);
-      if (copy) el = copy;
-    }
-    if (!el || !el.isConnected) return null;
+    const el = resolve(id, fallbacks && fallbacks[i]);
+    if (!el) return null;
     const tag = el.tagName.toUpperCase();
     const own = MEDIA.has(tag) || CONTROL.has(tag) ? [] : textRects(el);
     const rects = own.length > 0 ? own : [R(el.getBoundingClientRect())];
@@ -463,6 +706,7 @@ export const DESCRIBE_SCRIPT = `(ids, fallbacks) => {
       selector: selectorOf(el),
       htmlSnippet: html.length > 300 ? html.slice(0, 300) + "…" : html,
       text: text ? text.slice(0, 120) : null,
+      context: contextOf(el),
       box: [x, y, right - x, bottom - y],
       elementBox: R(el.getBoundingClientRect()),
     };

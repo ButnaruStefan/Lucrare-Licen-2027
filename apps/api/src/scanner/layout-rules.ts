@@ -50,6 +50,12 @@ export interface MeasuredElement {
   visible: Rect[];
   /** Cel mai apropiat container care TAIE continutul (overflow: hidden / clip), fara html/body. */
   clip: { id: number; box: Rect } | null;
+  /**
+   * Un stramos aflat intre element si containerul care il taie (ex. cardul lui) trece si el de
+   * marginea din stanga sau din dreapta a containerului: tot cardul e taiat lateral, voit (ca
+   * intr-un carusel care lasa sa se vada o bucata din cardul urmator), nu doar textul.
+   */
+  carriedX: boolean;
 }
 
 /** Masuratorile paginii la o latime a ferestrei. */
@@ -259,11 +265,26 @@ function collisionState(a: MeasuredElement | undefined, b: MeasuredElement | und
   return overlapOf(collisionRects(a), collisionRects(b)) ? 'bad' : 'good';
 }
 
+/** Cu cati pixeli iese continutul pe orizontala si pe verticala din `box`. */
+function overflowByAxis(rects: Rect[], box: Rect): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (const r of rects) {
+    x = Math.max(x, box[0] - r[0], r[0] + r[2] - (box[0] + box[2]));
+    y = Math.max(y, box[1] - r[1], r[1] + r[3] - (box[1] + box[3]));
+  }
+  return { x, y };
+}
+
 /** Iese din container: starea unui element la o latime. */
 function protrusionState(e: MeasuredElement | undefined): State {
   if (!e || e.fixed || e.kind === 'media' || e.ellipsis) return 'absent';
   if (!e.clip) return 'good';
   const box = e.clip.box;
+  // Taiat doar lateral, impreuna cu cardul lui (un carusel care lasa sa se vada o bucata din
+  // cardul urmator): e voit, ca un slide complet in afara (mai jos). Pe verticala ramane defect.
+  const cut = overflowByAxis(e.rects, box);
+  if (e.carriedX && cut.y <= TOLERANCE_PX && cut.x > TOLERANCE_PX) return 'absent';
   if (!e.rects.some((r) => intersect(r, box))) {
     // Complet afara pe orizontala: de obicei ascuns voit (ex. un slide de carusel).
     // Complet sub (sau deasupra) containerului: randul a "cazut" si nu se mai vede.
@@ -489,7 +510,8 @@ function collisionsAt(
  * lui, care il taie (overflow: hidden), deci o parte (sau tot, daca a cazut sub container) nu se
  * mai vede; la latimea vecina, mai mare, era intreg. Exemplul din lucrare: linkurile din meniu ies din bara lui si
  * "become unclickable". Nu raportam: imaginile (decuparea lor e de obicei voita), textul taiat
- * voit cu "..." (ellipsis) si elementele complet afara (ex. un slide de carusel ascuns).
+ * voit cu "..." (ellipsis), elementele complet afara (ex. un slide de carusel ascuns) si textul
+ * taiat doar lateral impreuna cu cardul lui (`carriedX`, ex. cardul urmator al unui carusel).
  */
 export function findContainerProtrusions(snapshots: LayoutSnapshot[]): LayoutFinding[] {
   const widths = snapshots.map((s) => s.width);

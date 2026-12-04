@@ -72,6 +72,11 @@ export const layoutDetailsSchema = z.object({
    * carusel care se roteste singur trecuse la alte carduri). Semnalul ramane valid.
    */
   captureSkipped: z.literal('not-visible').optional(),
+  /**
+   * Semnalul apare doar dupa ce un carusel care se roteste singur trece la alte carduri: de cate
+   * ori s-a rotit de la incarcarea paginii (lipseste = apare la pozitia de inceput).
+   */
+  rotation: z.number().int().positive().optional(),
 });
 export type LayoutDetails = z.infer<typeof layoutDetailsSchema>;
 

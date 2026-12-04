@@ -6,7 +6,8 @@
  *   - o suprapunere aparuta la latime mica e raportata; una prezenta peste tot nu (efect voit);
  *   - un element si stramosul lui nu se "suprapun";
  *   - continutul care iese din container (partial sau cazut sub el) e raportat; un slide
- *     complet in afara pe orizontala si textul taiat voit cu "..." nu;
+ *     complet in afara pe orizontala, textul taiat voit cu "..." si cardul urmator al unui
+ *     carusel (taiat lateral impreuna cu textul) nu;
  *   - derularea orizontala si taierea la marginea paginii;
  *   - media queries suprapuse si meta viewport;
  *   - capetele exacte ale unui interval: cautarea binara, breakpoint-urile incercate intai,
@@ -47,6 +48,7 @@ function el(id: number, rects: Rect[], extra: Partial<MeasuredElement> = {}): Me
     rects,
     visible: rects,
     clip: null,
+    carriedX: false,
     ...extra,
   };
 }
@@ -226,6 +228,33 @@ describe('iese din container', () => {
       ]),
     ]);
     expect(findings).toEqual([]);
+  });
+});
+
+describe('cardul urmator al unui carusel (taiat lateral impreuna cu el)', () => {
+  const clip = { id: 99, box: [0, 0, 400, 300] as Rect };
+  /** Un text la 4 latimi: la 1000 px intreg, apoi iese lateral cu 60 px (sau sub container). */
+  const run = (extra: Partial<MeasuredElement>, cutBelow = false) =>
+    [1000, 940, 880, 820].map((w, i) =>
+      snap(w, [
+        el(
+          1,
+          [i === 0 ? [300, 100, 80, 20] : cutBelow ? [300, 320, 80, 20] : [360, 100, 100, 20]],
+          { clip, interactive: true, ...extra },
+        ),
+      ]),
+    );
+
+  it('textul taiat lateral impreuna cu cardul lui nu e raportat', () => {
+    expect(findContainerProtrusions(run({ carriedX: true }))).toEqual([]);
+  });
+
+  it('textul care iese singur din card (cardul e intreg) ramane raportat', () => {
+    expect(findContainerProtrusions(run({ carriedX: false }))).toHaveLength(1);
+  });
+
+  it('pe verticala ramane defect, chiar daca si cardul trece de margine', () => {
+    expect(findContainerProtrusions(run({ carriedX: true }, true))).toHaveLength(1);
   });
 });
 

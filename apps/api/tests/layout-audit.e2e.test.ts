@@ -13,10 +13,16 @@
  *   7. media queries suprapuse (max-width: 768px si min-width: 768px) si breakpoint-urile;
  *   8. lipsa meta viewport;
  *   9. captura gaseste un element rescris de pagina sau o copie vizibila a lui (carusele);
- *  10. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
+ *  10. un element estompat si deplasat pana ajungi la el nu e raportat (re-verificarea la vedere);
+ *  11. timerele lungi (caruselele) si animatiile infinite stau cat dureaza verificarea; un carusel
+ *      care se roteste singur e rotit pas cu pas, iar defectul de pe un card ascuns la inceput e
+ *      gasit (cu pozitia la care apare);
+ *  12. verificarea vizuala: un text acoperit de un card opac nu e o suprapunere; doua texte de
+ *      aceeasi culoare unul peste altul sunt; doua texte apropiate care nu se ating nu sunt;
+ *  13. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
  *      verificarea asteapta scriptul si gaseste capetele exacte ale intervalului (503-856 px),
  *      apoi pune la loc functiile paginii;
- *  11. tot fluxul (coada -> worker -> baza de date) cu doar verificarea aspectului: fara axe-core,
+ *  14. tot fluxul (coada -> worker -> baza de date) cu doar verificarea aspectului: fara axe-core,
  *      cu semnalele si capturile lor salvate.
  *
  * Are nevoie de browserul din BROWSER_CHANNEL (implicit Google Chrome instalat).
@@ -30,8 +36,16 @@ import { createFixturesServer } from '@ro-a11y/fixtures';
 import { createLogger } from '../src/lib/logger';
 import { BROWSER_CHANNELS, launchBrowser, type BrowserChannel } from '../src/scanner/browser';
 import { auditLayout, type LayoutAuditResult } from '../src/scanner/layout-audit';
-import { DESCRIBE_SCRIPT, MAX_ELEMENTS, MEASURE_SCRIPT } from '../src/scanner/layout-model';
-import { MAX_WIDTH, MIN_WIDTH } from '../src/scanner/layout-rules';
+import {
+  DESCRIBE_SCRIPT,
+  MAX_ELEMENTS,
+  MEASURE_SCRIPT,
+  TIMERS_FREEZE_SCRIPT,
+  TIMERS_INSTALL_SCRIPT,
+  TIMERS_RESTORE_SCRIPT,
+} from '../src/scanner/layout-model';
+import { MAX_WIDTH, MIN_WIDTH, type Rect } from '../src/scanner/layout-rules';
+import { overlapVisible } from '../src/scanner/visual-check';
 import { processScan } from '../src/scans/process-scan';
 import { claimNextScan } from '../src/scans/queue';
 import { resetDatabase, testDb } from './helpers/test-db';
@@ -318,6 +332,205 @@ describe('pagini care isi refac elementele (captura)', () => {
     const plain = (await page.evaluate(`(${DESCRIBE_SCRIPT})(${JSON.stringify(ids)})`)) as Found[];
     expect(plain[0]).toBeNull();
   }, 60_000);
+});
+
+describe('efecte la derulare si carusele', () => {
+  it('un element estompat si deplasat pana ajungi la el nu e raportat (re-verificarea la vedere)', async () => {
+    // Ca pe cvisor.ro: cat timp panoul nu e pe ecran, sta deplasat la stanga (si estompat), deci
+    // butonul pare taiat de marginea paginii; cand derulezi pana la el, intra la loc. Efectul
+    // exista doar sub 900 px (la latimi mari panoul are loc).
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        body { overflow-x: hidden; }
+        .spatiu { height: 2500px; }
+        .panou { padding: 16px; }
+      </style></head><body>
+      <div class="spatiu">Început</div>
+      <div class="panou" id="panou"><a id="buton" href="#">Contactează-ne</a></div>
+      <div class="spatiu">Sfârșit</div>
+      <script>
+        const panou = document.getElementById('panou');
+        const aplica = () => {
+          const r = panou.getBoundingClientRect();
+          const peEcran = r.top < innerHeight && r.bottom > 0;
+          const ascuns = innerWidth < 900 && !peEcran;
+          panou.style.transform = ascuns ? 'translateX(-80px)' : 'none';
+          panou.style.opacity = ascuns ? '0.3' : '1';
+        };
+        aplica();
+        addEventListener('scroll', aplica);
+        addEventListener('resize', aplica);
+      </script></body></html>`);
+
+    const flagged = result.issues.flatMap((i) => i.elements.map((e) => e.selector));
+    expect(flagged).not.toContain('#buton');
+  }, 60_000);
+
+  it('caruselul care se roteste singur: defectul de pe un card ascuns la inceput e gasit la rotire', async () => {
+    // Ca in page-scan.ts: urmarirea timerelor pusa inaintea scripturilor paginii
+    await context.addInitScript(TIMERS_INSTALL_SCRIPT);
+    await page.route('http://carusel.test/', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        .carusel { position: relative; overflow: hidden; height: 120px; margin: 16px; }
+        .slide { display: none; padding: 8px; }
+        .slide.activ { display: block; }
+        .card { height: 40px; overflow: hidden; }
+      </style></head><body>
+      <div class="carusel">
+        <div class="slide activ"><div class="card"><p>Primul card</p></div></div>
+        <div class="slide"><div class="card"><p id="lung">Un titlu de anunț foarte lung, care pe ecran îngust se rupe pe mai multe rânduri</p></div></div>
+        <div class="slide"><div class="card"><p>Al treilea card</p></div></div>
+      </div>
+      <script>
+        let activ = 0;
+        setInterval(() => {
+          const slides = document.querySelectorAll('.slide');
+          slides[activ].classList.remove('activ');
+          activ = (activ + 1) % slides.length;
+          slides[activ].classList.add('activ');
+        }, 2000);
+      </script></body></html>`,
+      }),
+    );
+    await page.goto('http://carusel.test/');
+    const result = await auditLayout(page);
+
+    const cut = result.issues.filter((i) => i.kind === 'iese-din-container');
+    expect(cut.map((i) => i.elements[0]?.selector)).toEqual(['#lung']);
+    // Apare dupa prima rotire si are captura (cardul era pe ecran atunci)
+    expect(cut[0]!.details.rotation).toBe(1);
+    expect(cut[0]!.image).not.toBeNull();
+    // Rotirile noastre au facut un ciclu complet (ne-am oprit cand a revenit la inceput)
+    expect(await page.evaluate('document.querySelector(".slide.activ").textContent.trim()')).toBe(
+      'Primul card',
+    );
+  }, 90_000);
+
+  it('cat dureaza verificarea, timerele lungi si animatiile infinite stau; la final pornesc', async () => {
+    await page.setContent(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        @keyframes rotire { to { transform: rotate(360deg); } }
+        #roata { width: 20px; height: 20px; animation: rotire 1s linear infinite; }
+      </style></head><body><div id="roata"></div></body></html>`);
+    await page.evaluate(TIMERS_INSTALL_SCRIPT);
+    await page.evaluate(TIMERS_FREEZE_SCRIPT);
+    await page.evaluate(`(() => {
+      window.__lung = 0;
+      window.__scurt = 0;
+      window.__interval = 0;
+      setTimeout(() => window.__lung++, 1000);
+      setTimeout(() => window.__scurt++, 50);
+      const anulat = setTimeout(() => window.__lung += 100, 1200);
+      clearTimeout(anulat);
+      window.__id = setInterval(() => window.__interval++, 1000);
+    })()`);
+    const playState = () => page.evaluate('document.getAnimations()[0].playState');
+
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate('[window.__lung, window.__scurt, window.__interval]')).toEqual([
+      0, 1, 0,
+    ]);
+    expect(await playState()).toBe('paused');
+
+    await page.evaluate(TIMERS_RESTORE_SCRIPT);
+    await page.waitForTimeout(1300);
+    // Timerul lung a rulat o data (cel anulat nu), intervalul a pornit, animatia merge iar
+    expect(await page.evaluate('[window.__lung, window.__interval >= 1]')).toEqual([1, true]);
+    expect(await playState()).toBe('running');
+    expect(await page.evaluate('window.__w4aTimers === undefined')).toBe(true);
+    await page.evaluate('clearInterval(window.__id)');
+  }, 30_000);
+
+  it('timerele lungi pornite de pagina inainte de inghetare (ex. rotirea unui carusel) stau si ele', async () => {
+    await page.setContent(
+      `<!doctype html><html lang="ro"><head>${HEAD}</head><body></body></html>`,
+    );
+    // Urmarirea e pusa inaintea scripturilor paginii (ca prin addInitScript, in page-scan.ts)
+    await page.evaluate(TIMERS_INSTALL_SCRIPT);
+    await page.evaluate(`(() => {
+      window.__rotiri = 0;
+      window.__lung = 0;
+      window.__anulat = 0;
+      window.__carusel = setInterval(() => window.__rotiri++, 1000);
+      setTimeout(() => window.__lung++, 1100);
+      window.__deAnulat = setInterval(() => window.__anulat++, 1000);
+    })()`);
+    await page.evaluate(TIMERS_FREEZE_SCRIPT);
+    // Pagina isi poate anula in continuare timerul (are acelasi numar)
+    await page.evaluate('clearInterval(window.__deAnulat)');
+
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate('[window.__rotiri, window.__lung, window.__anulat]')).toEqual([
+      0, 0, 0,
+    ]);
+
+    await page.evaluate(TIMERS_RESTORE_SCRIPT);
+    await page.waitForTimeout(1400);
+    // La final pornesc la loc; cel anulat de pagina nu
+    expect(await page.evaluate('[window.__rotiri >= 1, window.__lung, window.__anulat]')).toEqual([
+      true,
+      1,
+      0,
+    ]);
+    await page.evaluate('clearInterval(window.__carusel)');
+  }, 30_000);
+});
+
+describe('verificarea vizuala a suprapunerilor (metoda VISER, adaptata)', () => {
+  /** Numarul unui element (dupa selector), ca la masurare. */
+  async function idsOf(selectors: string[]): Promise<number[]> {
+    await page.evaluate(`(${MEASURE_SCRIPT})(${MAX_ELEMENTS})`);
+    return (await page.evaluate(`(() => {
+      const state = window.__w4aLayout;
+      return ${JSON.stringify(selectors)}.map((sel) => {
+        const el = document.querySelector(sel);
+        return [...state.els].find(([, n]) => n === el)[0];
+      });
+    })()`)) as number[];
+  }
+  async function visible(selA: string, selB: string, region: Rect) {
+    const ids = (await idsOf([selA, selB])) as [number, number];
+    const blank = await context.newPage();
+    try {
+      return await overlapVisible(page, blank, { ids, fallbacks: [null, null], region });
+    } finally {
+      await blank.close();
+    }
+  }
+  const PAGE = (body: string) =>
+    `<!doctype html><html lang="ro"><head>${HEAD}<style>
+      .poz { position: absolute; font: 20px/24px sans-serif; color: #000; }
+    </style></head><body>${body}</body></html>`;
+
+  it('un text acoperit de un card opac din fata nu se vede: suprapunerea nu e reala', async () => {
+    await page.setContent(
+      PAGE(`<p id="spate" class="poz" style="left: 20px; top: 20px; margin: 0">Organizație studențească</p>
+      <div style="position: absolute; left: 120px; top: 0; width: 300px; height: 80px; background: #fff; z-index: 2">
+        <h3 id="fata" class="poz" style="left: 10px; top: 20px; margin: 0">Festivalul</h3>
+      </div>`),
+    );
+    expect(await visible('#spate', '#fata', [130, 20, 120, 24])).toBe(false);
+  }, 30_000);
+
+  it('doua texte de aceeasi culoare, unul peste altul, se vad: suprapunerea e reala', async () => {
+    await page.setContent(
+      PAGE(`<p id="a" class="poz" style="left: 20px; top: 20px; margin: 0">Primăria Valea Verde</p>
+      <p id="b" class="poz" style="left: 60px; top: 26px; margin: 0">Servicii publice</p>`),
+    );
+    expect(await visible('#a', '#b', [60, 26, 150, 18])).toBe(true);
+  }, 30_000);
+
+  it('doua texte apropiate, care nu se ating, nu sunt o suprapunere vizibila', async () => {
+    await page.setContent(
+      PAGE(`<p id="a" class="poz" style="left: 20px; top: 20px; margin: 0">everyone.</p>
+      <p id="b" class="poz" style="left: 20px; top: 52px; margin: 0">Hide Section</p>`),
+    );
+    // Casetele se ating la margine, dar literele sunt la ~8 px una de alta
+    expect(await visible('#a', '#b', [20, 40, 80, 14])).toBe(false);
+  }, 30_000);
 });
 
 describe('tot fluxul, doar cu verificarea aspectului', () => {

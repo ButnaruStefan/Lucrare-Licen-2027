@@ -15,7 +15,10 @@
  *      masurand doar elementele semnalului;
  *   5. pentru fiecare semnal: descrie elementele (selector, HTML, text) si, pentru cele mai
  *      importante, face o captura decupata in jurul lor, la latimea problemei (JPEG);
- *   6. readuce fereastra la dimensiunea initiala si functiile paginii (setTimeout) la loc.
+ *   6. daca pagina are carusele care se rotesc singure (oprite cat verificam), le roteste pas cu
+ *      pas si verifica din nou fiecare pozitie (`auditRotations`): cardurile ascunse la inceput
+ *      pot avea si ele defecte;
+ *   7. readuce fereastra la dimensiunea initiala si functiile paginii (setTimeout) la loc.
  *
  * Are o limita proprie de timp: daca pagina e foarte grea, se opreste si marcheaza verificarea
  * "partiala" (sau capetele unor intervale "aproximative"), fara sa puna in pericol scanarea.
@@ -24,14 +27,18 @@ import { createHash } from 'node:crypto';
 import type { Page } from 'playwright';
 import type { Breakpoint, ElementBox, LayoutElement, LayoutIssue } from '@ro-a11y/shared';
 import { HIDE_OVERLAYS_SCRIPT, RESTORE_SCRIPT } from './capture';
+import { overlapVisible, type Fallback } from './visual-check';
 import {
+  ADVANCE_SCRIPT,
   DESCRIBE_SCRIPT,
   MAX_ELEMENTS,
   MEASURE_IDS_SCRIPT,
   MEASURE_SCRIPT,
   META_VIEWPORT_SCRIPT,
+  REVEAL_SCRIPT,
   SETTLE_SCRIPT,
   TIMERS_BEGIN_SCRIPT,
+  TIMERS_FREEZE_SCRIPT,
   TIMERS_INSTALL_SCRIPT,
   TIMERS_RESTORE_SCRIPT,
 } from './layout-model';
@@ -42,6 +49,8 @@ import {
   stateAt,
   sweepWidths,
   transitionPairs,
+  MAX_WIDTH,
+  MIN_WIDTH,
   type LayoutFinding,
   type LayoutSnapshot,
   type MediaRuleInfo,
@@ -55,6 +64,21 @@ import {
 export const LAYOUT_BUDGET_MS = 45_000;
 /** Cate capturi decupate facem pe pagina, cel mult (alegere proprie: spatiu in baza de date). */
 export const MAX_LAYOUT_SCREENSHOTS = 10;
+/**
+ * Cat poate dura, cel mult, re-verificarea "la vedere" a semnalelor (si capturile), dupa
+ * masuratori (alegere proprie: ~0,5 s pe semnal, deci zeci de semnale; limita scanarii creste
+ * oricum cu 75 s cand se verifica aspectul). Semnalele ramase neverificate raman cum au fost gasite.
+ */
+export const REVEAL_BUDGET_MS = 20_000;
+/**
+ * Rotirea caruselelor (alegere proprie): cat poate dura, cel mult, verificarea pozitiilor
+ * urmatoare ale caruselelor (masuratori, re-verificare, capturi) si cate rotiri facem, cel mult
+ * (un carusel obisnuit are 3-6 carduri; ne oprim oricum cand revine la pozitia de inceput).
+ */
+export const ROTATION_BUDGET_MS = 25_000;
+export const MAX_ROTATIONS = 6;
+/** Pasul latimilor la pozitiile urmatoare ale caruselelor (px; la verificarea de baza: 60). */
+export const ROTATION_STEP = 120;
 /** Spatiul lasat in jurul elementelor in captura si inaltimea maxima a capturii (px). */
 const CROP_MARGIN = 24;
 const CROP_MAX_HEIGHT = 700;
@@ -89,6 +113,8 @@ export interface LayoutAuditOptions {
 interface Described extends LayoutElement {
   box: Rect;
   elementBox: Rect;
+  /** Textul cardului din jur (vezi RESOLVE_HELPERS): deosebeste elementele cu acelasi text. */
+  context: string;
 }
 
 export async function auditLayout(
@@ -116,6 +142,8 @@ export async function auditLayout(
   let partial = false;
   try {
     await page.evaluate(TIMERS_INSTALL_SCRIPT);
+    // Pagina tinuta pe loc: caruselele nu se rotesc, animatiile infinite stau (pornesc la final)
+    await page.evaluate(TIMERS_FREEZE_SCRIPT);
     for (const width of widths) {
       if (outOfTime()) {
         partial = true;
@@ -138,7 +166,27 @@ export async function auditLayout(
       resize,
       outOfTime,
     );
-    const issues = await describeAndCapture(page, findings, resize, maxScreenshots);
+    const kept = await describeAndCapture(
+      page,
+      findings,
+      resize,
+      maxScreenshots,
+      Date.now() + REVEAL_BUDGET_MS,
+    );
+    let issues = kept.map((k) => k.result);
+    // Caruselele: pozitiile urmatoare (doar daca verificarea de baza s-a facut complet)
+    if (!partial && snapshots.length > 0) {
+      const rotations = await auditRotations(page, {
+        base: snapshots,
+        medias,
+        metaViewport,
+        breakpoints,
+        resize,
+        reported: kept,
+        screenshots: maxScreenshots - issues.filter((i) => i.image).length,
+      });
+      issues = [...issues.filter((i) => !rotations.dropped.has(i)), ...rotations.found];
+    }
     return {
       widths: snapshots.map((s) => s.width),
       breakpoints,
@@ -307,7 +355,8 @@ async function describeAndCapture(
   findings: LayoutFinding[],
   resize: Resize,
   maxScreenshots: number,
-): Promise<LayoutIssueResult[]> {
+  deadline: number,
+): Promise<Array<{ finding: LayoutFinding; result: LayoutIssueResult; verified: boolean }>> {
   const allIds = [...new Set(findings.flatMap((f) => f.ids))];
   const described = new Map<number, Described>();
   if (allIds.length > 0) {
@@ -338,14 +387,18 @@ async function describeAndCapture(
     };
   });
 
-  // Capturile: cele mai importante semnale (sunt deja ordonate), grupate pe latime. Un semnal
-  // al carui element nu se vede la fotografiere (ex. un carusel care s-a rotit) nu ocupa un loc:
-  // incercam urmatoarele, pana la `maxScreenshots` capturi reusite (cel mult de doua ori atatea
-  // incercari, ca sa nu lungim verificarea).
+  // Re-verificarea "la vedere" si capturile, grupate pe latime: fiecare semnal cu elemente e adus
+  // pe ecran, la latimea problemei, si remasurat. Daca pe ecran e in regula, era doar un efect la
+  // derulare (ex. o sectiune estompata si deplasata pana ajungi la ea): semnalul dispare. Altfel
+  // ramane, iar captura se face chiar atunci (cel mult `maxScreenshots`).
   const candidates = findings
     .map((f, index) => ({ f, index }))
-    .filter(({ f }) => f.captureWidth !== null && f.ids.some((id) => described.has(id)))
-    .slice(0, maxScreenshots * 2);
+    .filter(
+      ({ f }) =>
+        f.captureWidth !== null &&
+        f.ids.some((id) => described.has(id)) &&
+        stateAt(f, emptySnapshot) !== null,
+    );
   const byWidth = new Map<number, Array<{ f: LayoutFinding; index: number }>>();
   for (const item of candidates) {
     const list = byWidth.get(item.f.captureWidth!) ?? [];
@@ -353,17 +406,34 @@ async function describeAndCapture(
     byWidth.set(item.f.captureWidth!, list);
   }
 
+  const falsePositives = new Set<number>();
+  // Semnalele re-verificate pe ecran (si gasite tot cu defect)
+  const verified = new Set<number>();
   let captured = 0;
+  // Fila goala pentru compararea pozelor (verificarea vizuala a suprapunerilor), deschisa la nevoie
+  let blank: Page | null = null;
+  const blankPage = async () => (blank ??= await page.context().newPage());
   for (const [width, items] of byWidth) {
-    if (captured >= maxScreenshots) break;
+    if (Date.now() > deadline) break;
     try {
       await resize(width);
       await page.evaluate(HIDE_OVERLAYS_SCRIPT);
       for (const { f, index } of items) {
-        if (captured >= maxScreenshots) break;
-        // O captura nereusita nu strica verificarea si nici celelalte capturi
+        if (Date.now() > deadline) break;
+        // O verificare sau o captura nereusita nu strica restul
         try {
-          if (await captureFinding(page, f, results[index]!, described, width)) captured++;
+          const outcome = await verifyInView(
+            page,
+            f,
+            results[index]!,
+            described,
+            width,
+            captured < maxScreenshots,
+            blankPage,
+          );
+          if (outcome === 'false-positive') falsePositives.add(index);
+          if (outcome === 'captured') captured++;
+          if (outcome === 'captured' || outcome === 'kept') verified.add(index);
         } catch {
           // semnalul ramane, fara imagine
         }
@@ -374,7 +444,239 @@ async function describeAndCapture(
       await page.evaluate(RESTORE_SCRIPT).catch(() => {});
     }
   }
-  return results;
+  if (blank) await (blank as Page).close().catch(() => {});
+  return results
+    .map((result, index) => ({ finding: findings[index]!, result, verified: verified.has(index) }))
+    .filter((_, index) => !falsePositives.has(index));
+}
+
+interface RotationContext {
+  /** Masuratorile verificarii de baza (pozitia de inceput a caruselelor), la fiecare latime. */
+  base: LayoutSnapshot[];
+  medias: MediaRuleInfo[];
+  metaViewport: string | null;
+  breakpoints: Breakpoint[];
+  resize: Resize;
+  /** Semnalele deja raportate (nu le raportam din nou). */
+  reported: Array<{ finding: LayoutFinding; result: LayoutIssueResult }>;
+  /** Cate capturi mai putem face. */
+  screenshots: number;
+}
+
+/**
+ * Caruselele care se rotesc singure: cat verificam, stau pe loc (TIMERS_FREEZE_SCRIPT), deci
+ * verificarea de baza vede doar cardurile de la inceput. Aici le rotim pas cu pas (ADVANCE_SCRIPT:
+ * timerele oprite ruleaza o data, ca si cum le-ar fi venit momentul) si, la fiecare pozitie noua,
+ * refacem aceeasi verificare: masuratori la toate latimile, regulile, capetele exacte,
+ * re-verificarea pe ecran si cea vizuala, capturile. Pastram doar semnalele noi (ex. un titlu prea
+ * lung pe un card care la inceput era ascuns), marcate cu pozitia la care apar.
+ *
+ * Ne oprim cand: pagina nu are timere oprite (nimic de rotit, cazul obisnuit: cost zero), pozitia
+ * e una deja vazuta (caruselul a revenit la inceput sau nu s-a miscat), dupa MAX_ROTATIONS sau la
+ * limita ROTATION_BUDGET_MS. O pozitie neterminata la limita de timp nu da semnale (nu raportam
+ * din masuratori incomplete).
+ */
+async function auditRotations(
+  page: Page,
+  ctx: RotationContext,
+): Promise<{ found: LayoutIssueResult[]; dropped: Set<LayoutIssueResult> }> {
+  const deadline = Date.now() + ROTATION_BUDGET_MS;
+  const outOfTime = () => Date.now() > deadline;
+  const keyOf = (f: LayoutFinding) => `${f.kind}|${[...f.ids].sort((a, b) => a - b).join(',')}`;
+  const reportedKeys = new Set(ctx.reported.map((r) => keyOf(r.finding)));
+  const reportedPrints = new Set(ctx.reported.map((r) => r.result.fingerprint));
+  const baseByWidth = new Map(ctx.base.map((s) => [s.width, s]));
+  // Latimile pozitiilor urmatoare: din 120 in 120 px (la verificarea de baza: din 60 in 60, plus
+  // breakpoint-urile); capetele exacte le gaseste oricum cautarea binara
+  const widths = ctx.base
+    .map((s) => s.width)
+    .filter((w) => w === MIN_WIDTH || (MAX_WIDTH - w) % ROTATION_STEP === 0);
+  const positions = new Set([positionOf(ctx.base[0]!)]);
+  let screenshots = ctx.screenshots;
+  const found: LayoutIssueResult[] = [];
+  // Semnalele de baza fara captura, pentru ca elementul nu se vedea (ex. un card al caruselului
+  // aflat atunci in afara lui): le re-verificam cand rotirea il aduce pe ecran
+  let waiting = ctx.reported.filter((r) => !r.result.image && r.result.details.captureSkipped);
+  const dropped = new Set<LayoutIssueResult>();
+
+  for (let step = 1; step <= MAX_ROTATIONS && !outOfTime(); step++) {
+    await page.evaluate(TIMERS_BEGIN_SCRIPT);
+    const ran = (await page.evaluate(ADVANCE_SCRIPT)) as number;
+    if (ran === 0) break;
+    await page.evaluate(`(${SETTLE_SCRIPT})(false)`);
+
+    const snapshots: LayoutSnapshot[] = [];
+    for (const width of widths) {
+      if (outOfTime()) break;
+      await ctx.resize(width);
+      const measured = (await page.evaluate(`(${MEASURE_SCRIPT})(${MAX_ELEMENTS})`)) as Omit<
+        LayoutSnapshot,
+        'width'
+      >;
+      snapshots.push({ ...measured, width });
+      // La prima latime vedem daca pozitia e noua: altfel nu are rost sa masuram mai departe
+      if (snapshots.length === 1) {
+        const position = positionOf(snapshots[0]!);
+        if (positions.has(position)) break;
+        positions.add(position);
+      }
+    }
+    if (snapshots.length < widths.length) break;
+
+    // Doar semnalele noi, cu cel putin un element mutat de rotire (restul paginii e cum a fost
+    // la verificarea de baza, deci semnalele lui au fost deja judecate)
+    const moved = movedElements(snapshots, baseByWidth);
+
+    // Semnalele de baza care asteapta: daca elementul lor s-a mutat, poate acum se vede
+    const retry = waiting.filter((w) => w.finding.ids.some((id) => moved.has(id)));
+    if (retry.length > 0) {
+      const checked = await describeAndCapture(
+        page,
+        retry.map((w) => w.finding),
+        ctx.resize,
+        screenshots,
+        deadline,
+      );
+      const done = new Set<LayoutFinding>();
+      for (const w of retry) {
+        const now = checked.find((c) => c.finding === w.finding);
+        if (!now) {
+          // Pe ecran e in regula: nu era un defect vizibil (ca la verificarea de baza)
+          dropped.add(w.result);
+          done.add(w.finding);
+        } else if (now.verified && now.result.image) {
+          w.result.image = now.result.image;
+          w.result.boxes = now.result.boxes;
+          const { captureSkipped: _skipped, ...details } = w.result.details;
+          w.result.details = {
+            ...details,
+            ...(now.result.details.edgeX !== undefined ? { edgeX: now.result.details.edgeX } : {}),
+          };
+          screenshots--;
+          done.add(w.finding);
+        }
+      }
+      waiting = waiting.filter((w) => !done.has(w.finding));
+    }
+    // (o pereche cu doua intervale o verificam o singura data)
+    const byKey = new Map<string, LayoutFinding>();
+    for (const f of detectLayoutIssues(snapshots, ctx.medias, ctx.metaViewport)) {
+      if (!f.ids.some((id) => moved.has(id)) || reportedKeys.has(keyOf(f))) continue;
+      if (!byKey.has(keyOf(f))) byKey.set(keyOf(f), f);
+    }
+    const findings = [...byKey.values()];
+    if (findings.length === 0) continue;
+    // Intai re-verificarea pe ecran (cele mai multe dispar), apoi capetele exacte, doar pentru
+    // cele ramase
+    // Raportam doar ce s-a confirmat pe ecran: la limita de timp, restul ramane neraportat
+    const kept = (
+      await describeAndCapture(page, findings, ctx.resize, screenshots, deadline)
+    ).filter((k) => k.verified);
+    const keptFindings = kept.map((k) => k.finding);
+    await refineFindings(page, keptFindings, widths, ctx.breakpoints, ctx.resize, outOfTime);
+    for (const { finding, result } of kept) {
+      reportedKeys.add(keyOf(finding));
+      if (reportedPrints.has(result.fingerprint)) continue;
+      reportedPrints.add(result.fingerprint);
+      result.widthMin = finding.widthMin;
+      result.widthMax = finding.widthMax;
+      result.details = { ...result.details, ...finding.details, rotation: step };
+      if (result.image) screenshots--;
+      found.push(result);
+    }
+  }
+  return { found, dropped };
+}
+
+/**
+ * Elementele mutate de rotire: la cel putin o latime, partea lor vizibila difera de cea de la
+ * verificarea de baza (alt loc pe orizontala, alta marime sau atunci nu se vedeau deloc). O simpla
+ * coborare sau urcare nu conteaza: cand caruselul isi schimba putin inaltimea, tot ce e sub el se
+ * muta pe verticala, fara sa fie parte din carusel.
+ */
+function movedElements(
+  snapshots: LayoutSnapshot[],
+  baseByWidth: Map<number, LayoutSnapshot>,
+): Set<number> {
+  const moved = new Set<number>();
+  const shape = (e: LayoutSnapshot['elements'][number]) =>
+    e.visible.map((r) => [r[0], r[2], r[3]].map(Math.round).join(',')).join(';');
+  for (const snap of snapshots) {
+    const base = baseByWidth.get(snap.width);
+    const before = new Map((base?.elements ?? []).map((e) => [e.id, shape(e)]));
+    for (const e of snap.elements) {
+      if (before.get(e.id) !== shape(e)) moved.add(e.id);
+    }
+  }
+  return moved;
+}
+
+/**
+ * Pozitia elementelor la o latime, pe scurt (numarul si partea vizibila a fiecaruia, rotunjite):
+ * doua masuratori cu aceeasi pozitie inseamna ca nimic nu s-a miscat.
+ */
+function positionOf(snapshot: LayoutSnapshot): string {
+  return snapshot.elements
+    .map((e) => `${e.id}:${e.visible.map((r) => r.map(Math.round).join(',')).join(';')}`)
+    .join('|');
+}
+
+/** Rezervele elementelor (selectorul si textul), pentru cele refacute de pagina. */
+function fallbacksFor(ids: number[], described: Map<number, Described>): Fallback[] {
+  return ids.map((id) => {
+    const d = described.get(id);
+    return d ? { selector: d.selector, text: d.text, context: d.context } : null;
+  });
+}
+
+/**
+ * Re-verificarea "la vedere" a unui semnal, la latimea curenta: aduce elementul pe ecran
+ * (REVEAL_SCRIPT), il remasoara si, daca defectul ramane, il fotografiaza.
+ *   - 'false-positive': pe ecran elementul e in regula (era un efect la derulare) sau, la o
+ *                       suprapunere, unul dintre elemente nu se vede in zona comuna (verificarea
+ *                       vizuala, `visual-check.ts`: ex. un card opac din fata il acopera);
+ *   - 'captured':       defectul ramane si are captura;
+ *   - 'kept':           defectul ramane pe ecran, fara captura (limita de capturi);
+ *   - 'not-shown':      elementul nu se vedea pe ecran: semnalul ramane cum a fost gasit, fara
+ *                       re-verificare si fara captura.
+ */
+async function verifyInView(
+  page: Page,
+  f: LayoutFinding,
+  result: LayoutIssueResult,
+  described: Map<number, Described>,
+  width: number,
+  capture: boolean,
+  blankPage: () => Promise<Page>,
+): Promise<'false-positive' | 'captured' | 'kept' | 'not-shown'> {
+  const ids = f.ids.filter((id) => described.has(id));
+  const shown = (await page.evaluate(
+    `(${REVEAL_SCRIPT})(${JSON.stringify(ids)}, ${JSON.stringify(fallbacksFor(ids, described))})`,
+  )) as boolean;
+  if (!shown) {
+    result.details = { ...result.details, captureSkipped: 'not-visible' };
+    return 'not-shown';
+  }
+  // Derularea depinde doar de latimea paginii; celelalte, de elementele semnalului
+  const measuredIds = f.kind === 'derulare-orizontala' ? [] : f.ids;
+  const snap = (await page.evaluate(
+    `(${MEASURE_IDS_SCRIPT})(${JSON.stringify(measuredIds)}, ${JSON.stringify(fallbacksFor(measuredIds, described))})`,
+  )) as Omit<LayoutSnapshot, 'width'>;
+  if (stateAt(f, { ...snap, width }) === 'good') return 'false-positive';
+  // Suprapunerile: se vad si in imagine? (un card opac din fata poate acoperi textul din spate)
+  if (f.kind === 'elemente-suprapuse') {
+    const region = overlapRegion(snap.elements, f.ids[0]!, f.ids[1]!);
+    if (region) {
+      const visible = await overlapVisible(page, await blankPage(), {
+        ids: [f.ids[0]!, f.ids[1]!],
+        fallbacks: fallbacksFor([f.ids[0]!, f.ids[1]!], described) as [Fallback, Fallback],
+        region,
+      });
+      if (visible === false) return 'false-positive';
+    }
+  }
+  if (!capture) return 'kept';
+  return (await captureFinding(page, f, result, described, width)) ? 'captured' : 'kept';
 }
 
 /**
@@ -391,10 +693,7 @@ async function captureFinding(
 ): Promise<boolean> {
   const ids = f.ids.filter((id) => described.has(id));
   // Daca pagina a refacut elementul intre timp, il gasim dupa selector si text
-  const fallbacks = ids.map((id) => {
-    const d = described.get(id)!;
-    return { selector: d.selector, text: d.text };
-  });
+  const fallbacks = fallbacksFor(ids, described);
   const now = (await page.evaluate(
     `(${DESCRIBE_SCRIPT})(${JSON.stringify(ids)}, ${JSON.stringify(fallbacks)})`,
   )) as Array<Described | null>;
@@ -424,6 +723,27 @@ async function captureFinding(
     if (edge > 0 && edge < crop[2]) result.details = { ...result.details, edgeX: edge };
   }
   return true;
+}
+
+/**
+ * Zona in care se suprapun doua elemente (cea mai mare intersectie a partilor lor vizibile), in
+ * coordonatele paginii. null = nu se mai suprapun sau lipseste unul.
+ */
+function overlapRegion(elements: LayoutSnapshot['elements'], a: number, b: number): Rect | null {
+  const ea = elements.find((e) => e.id === a);
+  const eb = elements.find((e) => e.id === b);
+  if (!ea || !eb) return null;
+  let best: Rect | null = null;
+  for (const ra of ea.visible) {
+    for (const rb of eb.visible) {
+      const x = Math.max(ra[0], rb[0]);
+      const y = Math.max(ra[1], rb[1]);
+      const w = Math.min(ra[0] + ra[2], rb[0] + rb[2]) - x;
+      const h = Math.min(ra[1] + ra[3], rb[1] + rb[3]) - y;
+      if (w > 0 && h > 0 && (!best || w * h > best[2] * best[3])) best = [x, y, w, h];
+    }
+  }
+  return best;
 }
 
 /** Zona capturii: chenarul tuturor elementelor, cu margine, in interiorul paginii. */

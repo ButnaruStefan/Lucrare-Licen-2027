@@ -136,6 +136,15 @@ function LayoutIssueItem({ issue }: { issue: LayoutIssue }) {
         </summary>
         <div className="layout-issue__body">
           <p>{info.explanation}</p>
+          {issue.details.rotation !== undefined && (
+            <p className="notice notice--info layout-issue__rotation">
+              Apare pe un carusel care se rotește singur, după ce acesta trece la alte carduri (
+              {issue.details.rotation === 1
+                ? 'la prima rotire'
+                : `după ${issue.details.rotation} rotiri`}{' '}
+              de la încărcarea paginii). În browser, așteaptă să ajungă la cardurile din captură.
+            </p>
+          )}
           <IssueFacts issue={issue} />
           {issue.image && <IssueImage issue={issue} />}
           {!issue.image && issue.details.captureSkipped && (
