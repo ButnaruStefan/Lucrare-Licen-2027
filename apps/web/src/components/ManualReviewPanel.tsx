@@ -15,6 +15,10 @@
  * Daca scanarea a lasat cazuri nedecise (axe-core "incomplete"), sus apare cate sunt, cu un buton
  * care duce la lista lor (filtrul "Nedecise de scanare" din rezultate): sunt tot de confirmat de om.
  *
+ * Cardul arata ca rezultatele de accesibilitate (pictograma starii si sageata): deschis, "de ce
+ * conteaza" si ce contine pagina sunt mereu vizibile, apoi sectiunile pliabile: pasii, titlurile
+ * gasite (doar la verificarea titlurilor), criteriile si sursele, rezultatul tau (formularul).
+ *
  * Accesibilitate: fiecare verificare e un <details>; rezultatul e un grup de butoane radio
  * (fieldset + legend); erorile sunt legate de campuri (aria-describedby, aria-invalid), iar
  * salvarea e anuntata de cititorul de ecran (role="status").
@@ -23,7 +27,9 @@ import { useId, useState, type FormEvent } from 'react';
 import type { ManualCheck, ManualResult, PageFacts, Scan, ScanManualChecks } from '@ro-a11y/shared';
 import { ApiRequestError } from '../api/client';
 import { useManualChecks, useSaveManualCheck } from '../api/queries';
+import { CollapsibleSection } from './CollapsibleSection';
 import { ErrorMessage, Loading } from './Feedback';
+import { Icon, type IconName } from './Icon';
 import { formatDate } from '../lib/labels';
 import {
   MANUAL_RESULT_OPTIONS,
@@ -114,15 +120,14 @@ function ManualReview({ scanId, data }: { scanId: string; data: ScanManualChecks
       )}
       <ul className="manual-checks">
         {data.checks.map((check) => (
-          <li key={check.id}>
-            <ManualCheckItem
-              scanId={scanId}
-              check={check}
-              facts={data.facts}
-              evaluator={evaluator}
-              onEvaluatorChange={setEvaluator}
-            />
-          </li>
+          <ManualCheckItem
+            key={check.id}
+            scanId={scanId}
+            check={check}
+            facts={data.facts}
+            evaluator={evaluator}
+            onEvaluatorChange={setEvaluator}
+          />
         ))}
       </ul>
       <p className="muted manual-panel__version">Versiunea pașilor: {data.checksVersion}.</p>
@@ -135,6 +140,25 @@ function statusClass(status: ManualCheck['status']): string {
   if (status === 'fail') return 'badge--manual-fail';
   if (status === 'pending') return 'badge--manual-pending';
   return 'badge--manual-other';
+}
+
+/** Pictograma si tonul starii (doar decor: eticheta spune acelasi lucru). */
+function statusToken(status: ManualCheck['status']): {
+  icon: IconName;
+  tone: 'error' | 'warn' | 'neutral' | 'ok' | 'info';
+} {
+  switch (status) {
+    case 'pass':
+      return { icon: 'check', tone: 'ok' };
+    case 'fail':
+      return { icon: 'alert', tone: 'error' };
+    case 'cannot_determine':
+      return { icon: 'warning', tone: 'warn' };
+    case 'pending':
+      return { icon: 'eye', tone: 'info' };
+    default:
+      return { icon: 'minus', tone: 'neutral' };
+  }
 }
 
 interface EvaluatorProps {
@@ -154,81 +178,141 @@ function ManualCheckItem({
   check: ManualCheck;
   facts: PageFacts | null;
 } & EvaluatorProps) {
+  const token = statusToken(check.status);
+  const stepCount = check.steps.length;
+  const sourceCount = check.criteria.length + check.sources.length;
   return (
-    <details className={`manual-check manual-check--${check.status}`}>
-      <summary className="manual-check__summary">
-        <span className={`badge ${statusClass(check.status)}`}>
-          {MANUAL_STATUS_LABELS[check.status]}
-        </span>
-        <span className="manual-check__title">{check.title}</span>
-        <span className="manual-check__criteria">
-          WCAG {check.criteria.map((c) => c.number).join(', ')}
-        </span>
-      </summary>
-      <div className="manual-check__body">
-        <p>{check.why}</p>
-        {check.autoNotApplicable && !check.evaluation && (
-          <p className="notice notice--info">
-            {check.autoNotApplicable} Dacă pe pagină apare totuși ceva după o acțiune (de exemplu,
-            un formular care se deschide la clic), poți completa verificarea mai jos.
-          </p>
-        )}
-        <PageFactsHint check={check} facts={facts} />
+    <li className="item-card">
+      <details className={`manual-check manual-check--${check.status}`}>
+        <summary className="manual-check__summary">
+          <span className={`rule__token rule__token--${token.tone}`}>
+            <Icon name={token.icon} />
+          </span>
+          <span className="rule__head">
+            <span className="rule__title manual-check__title">{check.title}</span>
+            <span className="rule__meta">
+              <span className={`badge ${statusClass(check.status)}`}>
+                {MANUAL_STATUS_LABELS[check.status]}
+              </span>
+              {check.criteria.map((c) => (
+                <span key={c.number} className="tag">
+                  WCAG {c.number}
+                </span>
+              ))}
+            </span>
+          </span>
+          <span className="rule__chevron" aria-hidden="true" />
+        </summary>
+        <div className="rule__body manual-check__body">
+          {/* Mereu vizibile: de ce conteaza si ce contine pagina */}
+          <div className="rule__intro manual-check__intro">
+            <p>{check.why}</p>
+            {check.autoNotApplicable && !check.evaluation && (
+              <p className="notice notice--info">
+                {check.autoNotApplicable} Dacă pe pagină apare totuși ceva după o acțiune (de
+                exemplu, un formular care se deschide la clic), poți completa verificarea mai jos.
+              </p>
+            )}
+            <PageFactsHint check={check} facts={facts} />
+          </div>
 
-        <h3 className="manual-check__heading">Pașii</h3>
-        <ol className="manual-check__steps">
-          {check.steps.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-        <p>
-          <strong>Trece dacă:</strong> {check.passWhen}
-        </p>
-        {check.cautions.length > 0 && (
-          <ul className="manual-check__cautions">
-            {check.cautions.map((caution) => (
-              <li key={caution}>{caution}</li>
-            ))}
-          </ul>
-        )}
+          {/* Apoi sectiunile pliabile, ca la rezultatele de accesibilitate */}
+          <CollapsibleSection
+            title="Pașii"
+            icon="steps"
+            hint={`${stepCount} ${stepCount === 1 ? 'pas' : 'pași'} · când trece`}
+          >
+            <ol className="manual-check__steps">
+              {check.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            <p className="manual-check__pass-when">
+              <strong>Trece dacă:</strong> {check.passWhen}
+            </p>
+            {check.cautions.length > 0 && (
+              <ul className="manual-check__cautions">
+                {check.cautions.map((caution) => (
+                  <li key={caution}>{caution}</li>
+                ))}
+              </ul>
+            )}
+          </CollapsibleSection>
 
-        <h3 className="manual-check__heading">Criteriile și sursele</h3>
-        <ul className="manual-check__links">
-          {check.criteria.map((c) => (
-            <li key={c.number}>
-              {c.understandingUrl ? (
-                <a href={c.understandingUrl} target="_blank" rel="noopener noreferrer">
-                  WCAG {c.number} {c.titleRo ?? c.titleEn} ({c.titleEn})
-                  <span className="visually-hidden"> (se deschide într-o filă nouă)</span>
-                </a>
-              ) : (
-                `WCAG ${c.number} ${c.titleRo ?? c.titleEn}`
+          {check.id === 'titluri' && facts && facts.headings.length > 0 && (
+            <CollapsibleSection
+              title="Titlurile găsite la scanare"
+              icon="heading"
+              hint={`${facts.headings.length} ${facts.headings.length === 1 ? 'titlu' : 'titluri'}`}
+            >
+              <ol className="manual-check__headings">
+                {facts.headings.map((h, i) => (
+                  <li key={i} style={{ marginLeft: `${(h.level - 1) * 1.25}rem` }}>
+                    <span className="manual-check__level">h{h.level}</span>{' '}
+                    {h.text || <em>(titlu gol)</em>}
+                    {h.hidden && <span className="muted"> (ascuns)</span>}
+                  </li>
+                ))}
+              </ol>
+              {facts.headingsTruncated && (
+                <p className="muted">Pagina are mai multe titluri; am păstrat primele 100.</p>
               )}
-              {c.level && <span className="muted">, nivel {c.level}</span>}
-            </li>
-          ))}
-          {check.sources.map((s) => (
-            <li key={s.url}>
-              <a href={s.url} target="_blank" rel="noopener noreferrer">
-                {s.label}
-                <span className="visually-hidden"> (se deschide într-o filă nouă)</span>
-              </a>
-            </li>
-          ))}
-        </ul>
+            </CollapsibleSection>
+          )}
 
-        <EvaluationForm
-          scanId={scanId}
-          check={check}
-          evaluator={evaluator}
-          onEvaluatorChange={onEvaluatorChange}
-        />
-      </div>
-    </details>
+          <CollapsibleSection
+            title="Criteriile și sursele"
+            icon="chain"
+            hint={`WCAG ${check.criteria.map((c) => c.number).join(', ')} · ${sourceCount} ${sourceCount === 1 ? 'legătură' : 'legături'}`}
+          >
+            <ul className="manual-check__links">
+              {check.criteria.map((c) => (
+                <li key={c.number}>
+                  {c.understandingUrl ? (
+                    <a href={c.understandingUrl} target="_blank" rel="noopener noreferrer">
+                      WCAG {c.number} {c.titleRo ?? c.titleEn} ({c.titleEn})
+                      <span className="visually-hidden"> (se deschide într-o filă nouă)</span>
+                    </a>
+                  ) : (
+                    `WCAG ${c.number} ${c.titleRo ?? c.titleEn}`
+                  )}
+                  {c.level && <span className="muted">, nivel {c.level}</span>}
+                </li>
+              ))}
+              {check.sources.map((src) => (
+                <li key={src.url}>
+                  <a href={src.url} target="_blank" rel="noopener noreferrer">
+                    {src.label}
+                    <span className="visually-hidden"> (se deschide într-o filă nouă)</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </CollapsibleSection>
+
+          <CollapsibleSection
+            title="Rezultatul tău"
+            icon="pen"
+            hint={
+              check.evaluation
+                ? `${MANUAL_STATUS_LABELS[check.status]} · salvat de ${check.evaluation.evaluator}`
+                : 'necompletat'
+            }
+          >
+            <EvaluationForm
+              scanId={scanId}
+              check={check}
+              evaluator={evaluator}
+              onEvaluatorChange={onEvaluatorChange}
+            />
+          </CollapsibleSection>
+        </div>
+      </details>
+    </li>
   );
 }
 
-/** Ce contine pagina, relevant pentru verificare (numarat la scanare). */
+/** Ce contine pagina, relevant pentru verificare (numarat la scanare); titlurile au sectiunea lor. */
 function PageFactsHint({ check, facts }: { check: ManualCheck; facts: PageFacts | null }) {
   if (!facts) return null;
   if (check.id === 'text-alternativ' && facts.images > 0) {
@@ -256,20 +340,10 @@ function PageFactsHint({ check, facts }: { check: ManualCheck; facts: PageFacts 
     );
   }
   return (
-    <>
-      <h3 className="manual-check__heading">Titlurile găsite la scanare</h3>
-      <ol className="manual-check__headings">
-        {facts.headings.map((h, i) => (
-          <li key={i} style={{ marginLeft: `${(h.level - 1) * 1.25}rem` }}>
-            <span className="manual-check__level">h{h.level}</span> {h.text || <em>(titlu gol)</em>}
-            {h.hidden && <span className="muted"> (ascuns)</span>}
-          </li>
-        ))}
-      </ol>
-      {facts.headingsTruncated && (
-        <p className="muted">Pagina are mai multe titluri; am păstrat primele 100.</p>
-      )}
-    </>
+    <p className="manual-check__facts">
+      Pe această pagină: {facts.headings.length} {facts.headings.length === 1 ? 'titlu' : 'titluri'}{' '}
+      (h1–h6), în secțiunea de mai jos.
+    </p>
   );
 }
 
@@ -328,7 +402,6 @@ function EvaluationForm({
 
   return (
     <form className="manual-check__form" onSubmit={submit} noValidate>
-      <h3 className="manual-check__heading">Rezultatul tău</h3>
       {check.evaluation && (
         <p className="muted">
           Salvat de {check.evaluation.evaluator}, pe {formatDate(check.evaluation.updatedAt)}.

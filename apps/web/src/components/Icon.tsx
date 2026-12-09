@@ -3,7 +3,8 @@
  *
  * Sunt doar decor: au aria-hidden, iar sensul e mereu spus si in text (ex. gravitatea are si
  * eticheta "Gravă"), deci nimic nu depinde doar de pictograma sau de culoarea ei.
- * Folosite de rezultatele pe reguli (`RuleResultItem`) si de sectiunile pliabile.
+ * Folosite de rezultatele pe reguli (`RuleResultItem`), de semnalele de aspect (`LayoutPanel`), de
+ * verificarile manuale (`ManualReviewPanel`) si de sectiunile pliabile.
  */
 export type IconName =
   | 'alert' // problema grava sau critica
@@ -20,7 +21,15 @@ export type IconName =
   | 'page' // o singura pagina
   | 'pages' // mai multe pagini
   | 'access' // verificarea accesibilitatii
-  | 'devices'; // verificarea aspectului (ecran de calculator si telefon)
+  | 'devices' // verificarea aspectului (ecran de calculator si telefon)
+  | 'scroll' // derulare pe orizontala
+  | 'overlap' // elemente suprapuse
+  | 'crop' // continut iesit din container sau taiat la margine
+  | 'eye' // de verificat de om
+  | 'steps' // pasii unei verificari
+  | 'heading' // titlurile paginii
+  | 'pen' // rezultatul completat de om
+  | 'image'; // captura
 
 const PATHS: Record<IconName, string[]> = {
   alert: ['M12 3 2.5 20h19L12 3Z', 'M12 10v4.5', 'M12 17.5h.01'],
@@ -67,6 +76,28 @@ const PATHS: Record<IconName, string[]> = {
     'M7 19h5.5',
     'M9.5 15v4',
     'M15.5 10h5a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1Z',
+  ],
+  scroll: ['M3 12h18', 'm7 8-4 4 4 4', 'm17 8 4 4-4 4'],
+  overlap: [
+    'M4 5.5A1.5 1.5 0 0 1 5.5 4h7A1.5 1.5 0 0 1 14 5.5v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 4 12.5v-7Z',
+    'M10 11.5a1.5 1.5 0 0 1 1.5-1.5h7a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-7a1.5 1.5 0 0 1-1.5-1.5v-7Z',
+  ],
+  crop: [
+    'M13 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V11',
+    'm13 11 8-8',
+    'M16 3h5v5',
+  ],
+  eye: [
+    'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z',
+    'M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
+  ],
+  steps: ['M9.5 6H20', 'M9.5 12H20', 'M9.5 18H20', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
+  heading: ['M6 4v16', 'M18 4v16', 'M6 12h12'],
+  pen: ['M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z', 'm13.5 6.5 4 4'],
+  image: [
+    'M5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4Z',
+    'M9 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
+    'm20 15-4.5-4.5L6 20',
   ],
 };
 

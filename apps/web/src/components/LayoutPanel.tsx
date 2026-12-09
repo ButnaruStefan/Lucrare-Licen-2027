@@ -14,6 +14,10 @@
  * cate un semnal pe interval, cu aceeasi amprenta), apare intr-un singur card: intervalele se
  * aleg dintr-un grup de butoane radio, iar captura si masuratorile urmeaza intervalul ales.
  *
+ * Cardul arata ca rezultatele de accesibilitate (pictograma tipului, colorata dupa nivel, si
+ * sageata): deschis, intervalele si captura sunt mereu vizibile, apoi urmeaza sectiunile pliabile
+ * (elementele implicate, cum se repara, sursa regulii).
+ *
  * Accesibilitate: fiecare semnal e un <details> (se deschide din tastatura); intervalele sunt
  * butoane radio intr-un <fieldset> (sagetile trec de la unul la altul); captura are text
  * alternativ, iar chenarele sunt doar decor (elementele sunt descrise si in text).
@@ -21,7 +25,9 @@
 import { useState } from 'react';
 import type { LayoutIssue, Scan, ScanLayout } from '@ro-a11y/shared';
 import { useScanLayout } from '../api/queries';
+import { CollapsibleSection } from './CollapsibleSection';
 import { EmptyState, ErrorMessage, Loading } from './Feedback';
+import { Icon, type IconName } from './Icon';
 import {
   LAYOUT_KIND_INFO,
   LAYOUT_LEVEL_DESCRIPTIONS,
@@ -164,6 +170,17 @@ function shortRange(issue: LayoutIssue): string {
   return min === max ? `${about}${min} px` : `${about}${min}–${max} px`;
 }
 
+/** Pictograma tipului de problema (doar decor: titlul spune acelasi lucru). */
+const KIND_ICONS: Record<LayoutIssue['kind'], IconName> = {
+  'derulare-orizontala': 'scroll',
+  'taiat-la-marginea-paginii': 'crop',
+  'elemente-suprapuse': 'overlap',
+  'iese-din-container': 'crop',
+  'media-queries-suprapuse': 'code',
+  'fara-meta-viewport': 'devices',
+  'meta-viewport-latime-fixa': 'devices',
+};
+
 function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
   const { intervals } = group;
   // Implicit: primul interval care are captura (altfel primul)
@@ -176,18 +193,32 @@ function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
   const range = many
     ? `la ${intervals.length} intervale de lățimi`
     : widthRangeLabel(issue.widthMin, issue.widthMax, issue.details.approximate);
+  const elementCount = issue.elements.length;
   return (
-    <li>
+    <li className="item-card">
       <details className={`layout-issue layout-issue--${issue.level}`}>
         <summary className="layout-issue__summary">
-          <span className={`badge badge--layout-${issue.level}`}>
-            {LAYOUT_LEVEL_LABELS[issue.level]}
+          <span
+            className={`rule__token rule__token--${issue.level === 'visible' ? 'error' : 'warn'}`}
+          >
+            <Icon name={KIND_ICONS[issue.kind]} />
           </span>
-          <span className="layout-issue__title">{info.title}</span>
-          {range && <span className="layout-issue__range">{range}</span>}
+          <span className="rule__head">
+            <span className="rule__title">{info.title}</span>
+            <span className="rule__meta">
+              <span className={`badge badge--layout-${issue.level}`}>
+                {LAYOUT_LEVEL_LABELS[issue.level]}
+              </span>
+              {range && <span className="tag layout-issue__range">{range}</span>}
+            </span>
+          </span>
+          <span className="rule__chevron" aria-hidden="true" />
         </summary>
-        <div className="layout-issue__body">
-          <p>{info.explanation}</p>
+        <div className="rule__body layout-issue__body">
+          {/* Mereu vizibile: ce s-a intamplat, intervalele si captura intervalului ales */}
+          <div className="rule__intro">
+            <p>{info.explanation}</p>
+          </div>
           {many && (
             <fieldset className="filters__group layout-issue__intervals">
               <legend>
@@ -220,54 +251,63 @@ function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
               .
             </p>
           )}
-          {issue.details.rotation !== undefined && (
-            <p className="notice notice--info layout-issue__rotation">
-              Apare pe un carusel care se rotește singur, după ce acesta trece la alte carduri (
-              {issue.details.rotation === 1
-                ? 'la prima rotire'
-                : `după ${issue.details.rotation} rotiri`}{' '}
-              de la încărcarea paginii). În browser, așteaptă să ajungă la cardurile din captură.
-            </p>
-          )}
-          <IssueFacts issue={issue} />
-          {issue.image && <IssueImage issue={issue} />}
-          {issue.image && issue.details.capturedAfterRotation !== undefined && (
-            <p className="notice notice--info layout-issue__rotation">
-              La lățimea problemei, elementul era pe un card al unui carusel aflat atunci în afara
-              lui. Am rotit caruselul{' '}
-              {issue.details.capturedAfterRotation === 1
-                ? 'o dată'
-                : `de ${issue.details.capturedAfterRotation} ori`}{' '}
-              până a ajuns pe ecran și abia apoi am făcut captura. În browser, așteaptă să ajungă
-              caruselul la cardul din captură.
-            </p>
-          )}
-          {!issue.image && issue.details.captureSkipped === 'limit' && (
-            <p className="muted layout-issue__no-image">
-              Nu am făcut o captură pentru acest semnal: am ajuns la numărul maxim de capturi pe
-              pagină. Defectul a fost confirmat pe ecran; verifică-l în modul responsive al
-              browserului, la lățimea indicată.
-            </p>
-          )}
-          {!issue.image && issue.details.captureSkipped === 'not-visible' && (
-            <p className="muted layout-issue__no-image">
-              Nu am putut face o captură: la lățimea problemei, elementul nu se vedea pe ecran (de
-              exemplu, un card al unui carusel aflat în afara lui), nici după ce am rotit caruselele
-              paginii card cu card. Verifică în modul responsive al browserului, la lățimea
-              indicată.
-            </p>
-          )}
-          {many && !issue.image && !issue.details.captureSkipped && (
-            <p className="muted layout-issue__no-image">
-              Pentru acest interval nu avem o captură. Verifică în modul responsive al browserului,
-              la lățimea indicată, sau alege un interval care are captură.
-            </p>
-          )}
-          {issue.elements.length > 0 && (
-            <>
-              <h3 className="layout-issue__heading">
-                {issue.elements.length === 1 ? 'Elementul implicat' : 'Elementele implicate'}
-              </h3>
+          <div className="layout-issue__evidence">
+            {issue.details.rotation !== undefined && (
+              <p className="notice notice--info layout-issue__rotation">
+                Apare pe un carusel care se rotește singur, după ce acesta trece la alte carduri (
+                {issue.details.rotation === 1
+                  ? 'la prima rotire'
+                  : `după ${issue.details.rotation} rotiri`}{' '}
+                de la încărcarea paginii). În browser, așteaptă să ajungă la cardurile din captură.
+              </p>
+            )}
+            <IssueFacts issue={issue} />
+            {issue.image && <IssueImage issue={issue} />}
+            {issue.image && issue.details.capturedAfterRotation !== undefined && (
+              <p className="notice notice--info layout-issue__rotation">
+                La lățimea problemei, elementul era pe un card al unui carusel aflat atunci în afara
+                lui. Am rotit caruselul{' '}
+                {issue.details.capturedAfterRotation === 1
+                  ? 'o dată'
+                  : `de ${issue.details.capturedAfterRotation} ori`}{' '}
+                până a ajuns pe ecran și abia apoi am făcut captura. În browser, așteaptă să ajungă
+                caruselul la cardul din captură.
+              </p>
+            )}
+            {!issue.image && issue.details.captureSkipped === 'limit' && (
+              <p className="muted layout-issue__no-image">
+                Nu am făcut o captură pentru acest semnal: am ajuns la numărul maxim de capturi pe
+                pagină. Defectul a fost confirmat pe ecran; verifică-l în modul responsive al
+                browserului, la lățimea indicată.
+              </p>
+            )}
+            {!issue.image && issue.details.captureSkipped === 'not-visible' && (
+              <p className="muted layout-issue__no-image">
+                Nu am putut face o captură: la lățimea problemei, elementul nu se vedea pe ecran (de
+                exemplu, un card al unui carusel aflat în afara lui), nici după ce am rotit
+                caruselele paginii card cu card. Verifică în modul responsive al browserului, la
+                lățimea indicată.
+              </p>
+            )}
+            {many && !issue.image && !issue.details.captureSkipped && (
+              <p className="muted layout-issue__no-image">
+                Pentru acest interval nu avem o captură. Verifică în modul responsive al
+                browserului, la lățimea indicată, sau alege un interval care are captură.
+              </p>
+            )}
+          </div>
+
+          {/* Apoi sectiunile pliabile, ca la rezultatele de accesibilitate */}
+          {elementCount > 0 && (
+            <CollapsibleSection
+              title={elementCount === 1 ? 'Elementul implicat' : 'Elementele implicate'}
+              icon="where"
+              hint={
+                elementCount === 1 && issue.elements[0]!.text
+                  ? `„${clip(issue.elements[0]!.text)}”`
+                  : `${elementCount} ${elementCount === 1 ? 'element' : 'elemente'}`
+              }
+            >
               <ul className="layout-issue__elements">
                 {issue.elements.map((element) => (
                   <li key={element.selector}>
@@ -279,21 +319,29 @@ function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
                   </li>
                 ))}
               </ul>
-            </>
+            </CollapsibleSection>
           )}
-          <h3 className="layout-issue__heading">Cum se repară</h3>
-          <p>{info.fix}</p>
-          <p className="muted layout-issue__source">
-            Sursa regulii:{' '}
-            <a href={info.source.url} target="_blank" rel="noopener noreferrer">
-              {info.source.label}
-              <span className="visually-hidden"> (se deschide într-o filă nouă)</span>
-            </a>
-          </p>
+          <CollapsibleSection title="Cum se repară" icon="wrench" hint="ce schimbi în CSS">
+            <p>{info.fix}</p>
+          </CollapsibleSection>
+          <CollapsibleSection title="Sursa regulii" icon="chain" hint={info.source.label}>
+            <p>
+              Regula vine din:{' '}
+              <a href={info.source.url} target="_blank" rel="noopener noreferrer">
+                {info.source.label}
+                <span className="visually-hidden"> (se deschide într-o filă nouă)</span>
+              </a>
+            </p>
+          </CollapsibleSection>
         </div>
       </details>
     </li>
   );
+}
+
+/** Textul elementului, scurtat pentru rezumatul unei sectiuni pliabile. */
+function clip(text: string, max = 48): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
 /** Masuratorile semnalului, in cuvinte (cu cat iese, cat se suprapun, regulile CSS). */

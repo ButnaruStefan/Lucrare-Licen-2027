@@ -760,6 +760,47 @@ describe('auditul pe mai multe pagini', () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it('panourile "Ce nu a fost verificat" se deschid cu "Arata tot", iar legaturile merg intr-o fila noua', async () => {
+    const base = makeAudit();
+    const documents = Array.from({ length: 5 }, (_, i) => ({
+      url: `https://valea-verde.example/doc-${i + 1}.pdf`,
+      label: `Documentul ${i + 1}`,
+      extension: 'pdf',
+    }));
+    const external = [
+      ...base.discovery!.external,
+      { origin: 'https://rau.example', url: 'javascript:alert(1)', label: 'Link ciudat' },
+    ];
+    await mockApi(page, {
+      audit: makeAudit({ discovery: { ...base.discovery!, documents, external } }),
+    });
+    await page.goto(`${baseUrl}/audituri/${AUDIT_ID}`);
+
+    const panels = page.locator('.info-panel');
+    await panels.first().waitFor();
+    // Inchise, panourile au aceeasi inaltime (randul grilei)
+    const heights = await panels.evaluateAll((els) => els.map((e) => e.clientHeight));
+    expect(new Set(heights).size).toBe(1);
+
+    const docs = panels.filter({ hasText: 'Documente (5)' });
+    expect(await docs.getByRole('link').count()).toBe(3);
+    const toggle = docs.getByRole('button', { name: 'Arată tot (încă 2)' });
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    await toggle.click();
+    expect(await docs.getByRole('link').count()).toBe(5);
+    expect(
+      await docs.getByRole('button', { name: 'Arată mai puțin' }).getAttribute('aria-expanded'),
+    ).toBe('true');
+    const link = docs.getByRole('link', { name: /Documentul 5/ });
+    expect(await link.getAttribute('href')).toBe('https://valea-verde.example/doc-5.pdf');
+    expect(await link.getAttribute('target')).toBe('_blank');
+    // O adresa care nu e http(s) ramane text simplu
+    const services = panels.filter({ hasText: 'Servicii externe (2)' });
+    await services.getByText('Link ciudat').waitFor();
+    expect(await services.getByRole('link', { name: /Link ciudat/ }).count()).toBe(0);
+    expect(await axeViolations()).toEqual([]);
+  });
+
   it('trimite paginile alese (inclusiv una adaugata manual) si arata progresul', async () => {
     let sent: unknown = null;
     await mockApi(page, { onSelection: (body) => (sent = body) });
@@ -1003,7 +1044,7 @@ describe('verificarea aspectului paginii', () => {
     await page.getByText('aproximativ la lățimi între 1040 și 1100 px').waitFor();
     // Semnalul fara captura (elementul nu se vedea la fotografiere) spune de ce
     const noImage = page.locator('details.layout-issue', { hasText: 'aproximativ la lățimi' });
-    await noImage.locator('summary').click();
+    await noImage.locator(':scope > summary').click();
     await noImage.getByText('Nu am putut face o captură', { exact: false }).waitFor();
 
     // Semnalul sigur: se deschide din tastatura si arata captura, elementul si sursa regulii
@@ -1019,9 +1060,13 @@ describe('verificarea aspectului paginii', () => {
     await page.getByText('marginea ecranului').waitFor();
     await page.getByText('Pagina are 1124 px lățime, cu 424 px mai mult decât ecranul.').waitFor();
     // Fragmentul HTML al paginii scanate e afisat ca text, nu interpretat
-    expect(await page.locator('.layout-issue .element__html').first().innerText()).toBe(
-      LAYOUT.issues[0]!.elements[0]!.htmlSnippet,
-    );
+    await page.locator('.fold__summary', { hasText: 'Elementul implicat' }).first().click();
+    // (deschiderea e animata: asteptam textul)
+    await expect
+      .poll(() => page.locator('.layout-issue .element__html').first().innerText())
+      .toBe(LAYOUT.issues[0]!.elements[0]!.htmlSnippet);
+    // Sectiunile pliabile: sursa regulii se vede dupa deschidere
+    await page.locator('.fold__summary', { hasText: 'Sursa regulii' }).first().click();
     await page.getByRole('link', { name: /web\.dev/ }).waitFor();
 
     // Breakpoint-urile, ca informatie
@@ -1050,11 +1095,12 @@ describe('verificarea aspectului paginii', () => {
     // Cele trei semnale ale titlului devin un singur card
     expect(await page.locator('details.layout-issue').count()).toBe(4);
     const group = page.locator('details.layout-issue', { hasText: 'la 3 intervale de lățimi' });
-    await group.locator('summary').click();
+    await group.locator(':scope > summary').click();
 
     // Intervalele, de la cel mai ingust la cel mai lat; cel fara captura e marcat
     const intervals = group.getByRole('group', { name: /Apare la 3 intervale de lățimi/ });
     const options = intervals.getByRole('radio');
+    await intervals.waitFor();
     expect(await intervals.locator('label').allInnerTexts()).toEqual([
       '320–376 px',
       '600–657 px · fără captură',
@@ -1104,7 +1150,7 @@ describe('verificarea aspectului paginii', () => {
     await mockApi(page, { scanSequence: [makeLayoutScan()], layout: limited });
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
     const issue = page.locator('details.layout-issue', { hasText: 'aproximativ la lățimi' });
-    await issue.locator('summary').click();
+    await issue.locator(':scope > summary').click();
     await issue
       .getByText('am ajuns la numărul maxim de capturi pe pagină', { exact: false })
       .waitFor();
@@ -1124,7 +1170,7 @@ describe('verificarea aspectului paginii', () => {
     await mockApi(page, { scanSequence: [makeLayoutScan()], layout: hidden });
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
     const issue = page.locator('details.layout-issue', { hasText: 'Iași Today' });
-    await issue.locator('summary').click();
+    await issue.locator(':scope > summary').click();
     await issue.getByText('ascuns în întregime de containerul lui', { exact: false }).waitFor();
     expect(await issue.getByText('Iese cu 14 px', { exact: false }).count()).toBe(0);
     expect(await axeViolations()).toEqual([]);
@@ -1221,24 +1267,27 @@ describe('verificarea manuala', () => {
     // Pagina simulata nu are campuri de formular: o verificare nu se aplica (automat)
     await page.getByText('0 din 5 verificări făcute').waitFor();
     const forms = check('Erorile din formulare sunt explicate');
-    expect(await forms.locator('.badge').innerText()).toBe('Nu se aplică (automat)');
+    expect(await forms.locator(':scope > summary .badge').innerText()).toBe(
+      'Nu se aplică (automat)',
+    );
 
     // Se deschide din tastatura; titlurile paginii sunt afisate ca text (nu interpretate)
     const headings = check('Titlurile reflectă structura paginii');
-    await headings.locator('summary').focus();
+    await headings.locator(':scope > summary').focus();
     await page.keyboard.press('Enter');
-    await headings.getByText('Titlurile găsite la scanare').waitFor();
+    await headings.locator('.fold__summary', { hasText: 'Titlurile găsite la scanare' }).click();
     expect(await headings.locator('.manual-check__headings li').count()).toBe(
       MANUAL_FACTS.headings.length,
     );
-    expect(await headings.locator('.manual-check__headings').innerText()).toContain(
-      HOSTILE_HEADING,
-    );
+    await expect
+      .poll(() => headings.locator('.manual-check__headings').innerText())
+      .toContain(HOSTILE_HEADING);
     expect(await page.locator('img[src="y"]').count()).toBe(0);
+    await headings.locator('.fold__summary', { hasText: 'Criteriile și sursele' }).click();
     await headings.getByRole('link', { name: /Easy Checks: Headings/ }).waitFor();
     await headings.getByRole('link', { name: /WCAG 1\.3\.1/ }).waitFor();
 
-    await forms.locator('summary').click();
+    await forms.locator(':scope > summary').click();
     await forms.getByText('Pagina nu are câmpuri de formular', { exact: false }).waitFor();
     expect(await axeViolations()).toEqual([]);
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -1252,8 +1301,11 @@ describe('verificarea manuala', () => {
     await openManual();
 
     const keyboard = check('Pagina se poate folosi doar cu tastatura');
-    await keyboard.locator('summary').click();
+    await keyboard.locator(':scope > summary').click();
+    // Pasii si formularul sunt sectiuni pliabile
+    await keyboard.locator('.fold__summary', { hasText: 'Pașii' }).click();
     await keyboard.getByText('Pune mouse-ul deoparte', { exact: false }).waitFor();
+    await keyboard.locator('.fold__summary', { hasText: 'Rezultatul tău' }).click();
 
     // Fara rezultat ales: mesaj, nimic trimis
     await keyboard.getByRole('button', { name: 'Salvează rezultatul' }).click();
@@ -1275,7 +1327,9 @@ describe('verificarea manuala', () => {
       .fill('Butonul „Trimite” e un span: nu se poate apăsa cu Enter.');
     await keyboard.getByRole('button', { name: 'Salvează rezultatul' }).click();
     await keyboard.getByRole('status').getByText('Rezultatul a fost salvat.').waitFor();
-    await expect.poll(() => keyboard.locator('.badge').innerText()).toBe('Nu trece');
+    await expect
+      .poll(() => keyboard.locator(':scope > summary .badge').innerText())
+      .toBe('Nu trece');
     await page.getByText('1 din 5 verificări făcute, 1 nu trece').waitFor();
     expect(saves.at(-1)).toEqual([
       'tastatura',
@@ -1288,13 +1342,16 @@ describe('verificarea manuala', () => {
 
     // Numele e tinut minte pentru urmatoarea verificare
     const focus = check('Focusul se vede și merge într-o ordine logică');
-    await focus.locator('summary').click();
+    await focus.locator(':scope > summary').click();
+    await focus.locator('.fold__summary', { hasText: 'Rezultatul tău' }).click();
     expect(await focus.getByLabel('Cine a verificat').inputValue()).toBe('Ștefan Butnaru');
 
     // Stergerea: verificarea redevine de facut
     await keyboard.getByRole('button', { name: 'Șterge rezultatul' }).click();
     await keyboard.getByText('Rezultatul a fost șters', { exact: false }).waitFor();
-    await expect.poll(() => keyboard.locator('.badge').innerText()).toBe('De verificat');
+    await expect
+      .poll(() => keyboard.locator(':scope > summary .badge').innerText())
+      .toBe('De verificat');
     expect(saves.at(-1)).toEqual(['tastatura', null]);
     expect(await axeViolations()).toEqual([]);
   });

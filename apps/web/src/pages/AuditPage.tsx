@@ -19,7 +19,7 @@
  * Accesibilitate: schimbarea etapei e anuntata (role="status"); dupa confirmarea paginilor,
  * focusul ajunge pe titlul sectiunii de progres (formularul dispare, focusul nu se pierde).
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import type {
   Audit,
@@ -361,67 +361,50 @@ function PageRow({
   );
 }
 
-/** Ce s-a gasit si NU a fost verificat: servicii externe, documente, linkuri excluse. */
+/**
+ * Ce s-a gasit si NU a fost verificat: servicii externe, documente, linkuri excluse. Panourile au
+ * aceeasi inaltime: fiecare arata primele cateva legaturi si descrierea scurtata, iar "Arata tot"
+ * le deschide pe toate. Legaturile se deschid intr-o fila noua.
+ */
 function DiscoveryDetails({ discovery }: { discovery: Discovery }) {
   const excluded = Object.entries(discovery.excluded) as Array<[ExclusionReason, number]>;
   return (
     <section aria-labelledby="ce-nu-s-a-verificat" className="section">
       <h2 id="ce-nu-s-a-verificat">Ce nu a fost verificat automat</h2>
       <div className="info-panels">
-        <div className="info-panel">
-          <h3>Servicii externe ({discovery.external.length})</h3>
-          <p className="muted">
-            Linkuri spre alte site-uri (ex. plăți online, portaluri), cu numele lor din pagină și
-            adresa completă (primul link spre fiecare site). Fac parte din serviciul public, dar nu
-            sunt scanate în acest audit; pot fi auditate separat, ca proiect nou.
-          </p>
-          {discovery.external.length > 0 ? (
-            <ul className="audit-page-links">
-              {discovery.external.map((service) => (
-                <li key={service.origin}>
-                  {service.label}
-                  {/* Adresa completa a linkului din pagina (nu doar domeniul) */}
-                  <span className="url muted info-panel__url">{service.url}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>Niciun serviciu extern găsit în pagina de start.</p>
-          )}
-        </div>
-        <div className="info-panel">
-          <h3>Documente ({discovery.documents.length})</h3>
-          <p className="muted">
-            Fișiere PDF, Word sau Excel. Trebuie să fie și ele accesibile, dar axe-core verifică
-            doar pagini web: documentele cer verificare separată.
-          </p>
-          {discovery.documents.length > 0 ? (
-            <ul className="audit-page-links">
-              {discovery.documents.map((doc) => (
-                <li key={doc.url}>
-                  {pageTitle(doc.label)} <span className="tag">{doc.extension.toUpperCase()}</span>
-                  <span className="url muted info-panel__url">{doc.url}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>Niciun document găsit în pagina de start.</p>
-          )}
-        </div>
-        <div className="info-panel">
-          <h3>Linkuri excluse</h3>
-          {excluded.length > 0 ? (
-            <ul>
-              {excluded.map(([reason, count]) => (
-                <li key={reason}>
-                  {count} {EXCLUSION_LABELS[reason]}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>Niciun link exclus.</p>
-          )}
-        </div>
+        <InfoPanel
+          title={`Servicii externe (${discovery.external.length})`}
+          description="Linkuri spre alte site-uri (ex. plăți online, portaluri), cu numele lor din pagină și adresa completă (primul link spre fiecare site). Fac parte din serviciul public, dar nu sunt scanate în acest audit; pot fi auditate separat, ca proiect nou."
+          empty="Niciun serviciu extern găsit în pagina de start."
+          items={discovery.external.map((service) => (
+            <li key={service.origin}>
+              <ExternalLink url={service.url}>{service.label}</ExternalLink>
+              {/* Adresa completa a linkului din pagina (nu doar domeniul) */}
+              <span className="url muted info-panel__url">{service.url}</span>
+            </li>
+          ))}
+        />
+        <InfoPanel
+          title={`Documente (${discovery.documents.length})`}
+          description="Fișiere PDF, Word sau Excel. Trebuie să fie și ele accesibile, dar axe-core verifică doar pagini web: documentele cer verificare separată."
+          empty="Niciun document găsit în pagina de start."
+          items={discovery.documents.map((doc) => (
+            <li key={doc.url}>
+              <ExternalLink url={doc.url}>{pageTitle(doc.label)}</ExternalLink>{' '}
+              <span className="tag">{doc.extension.toUpperCase()}</span>
+              <span className="url muted info-panel__url">{doc.url}</span>
+            </li>
+          ))}
+        />
+        <InfoPanel
+          title="Linkuri excluse"
+          empty="Niciun link exclus."
+          items={excluded.map(([reason, count]) => (
+            <li key={reason}>
+              {count} {EXCLUSION_LABELS[reason]}
+            </li>
+          ))}
+        />
       </div>
       <p className="muted">
         Linkuri citite din pagina de start: {discovery.linksFound}. robots.txt:{' '}
@@ -432,6 +415,75 @@ function DiscoveryDetails({ discovery }: { discovery: Discovery }) {
         {discovery.sitemap.found ? `găsit (${discovery.sitemap.urls} adrese)` : 'nu există'}.
       </p>
     </section>
+  );
+}
+
+/** Cate legaturi arata un panou inchis. */
+const PANEL_PREVIEW = 3;
+
+/**
+ * Un panou din "Ce nu a fost verificat": inchis, descrierea e scurtata si se vad primele
+ * legaturi; butonul (cu aria-expanded) le arata pe toate. Restul legaturilor apar animat.
+ */
+function InfoPanel({
+  title,
+  description,
+  empty,
+  items,
+}: {
+  title: string;
+  description?: string;
+  empty: string;
+  items: ReactNode[];
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const hidden = items.length - PANEL_PREVIEW;
+  const canExpand = hidden > 0 || Boolean(description);
+  return (
+    <div className={`info-panel${open ? ' info-panel--open' : ''}`}>
+      <h3>{title}</h3>
+      {description && (
+        <p
+          className={`muted info-panel__description${open ? '' : ' info-panel__description--short'}`}
+        >
+          {description}
+        </p>
+      )}
+      <div id={listId} className="info-panel__content">
+        {items.length > 0 ? (
+          <ul className="audit-page-links">{open ? items : items.slice(0, PANEL_PREVIEW)}</ul>
+        ) : (
+          <p>{empty}</p>
+        )}
+      </div>
+      {canExpand && (
+        <button
+          type="button"
+          className="info-panel__toggle"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span className="info-panel__toggle-chevron" aria-hidden="true" />
+          {open ? 'Arată mai puțin' : hidden > 0 ? `Arată tot (încă ${hidden})` : 'Citește tot'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Legatura spre o adresa gasita pe site, deschisa intr-o fila noua. Doar adresele http(s) devin
+ * legaturi (o adresa "javascript:" dintr-un site rau intentionat ramane text simplu).
+ */
+function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
+  if (!/^https?:\/\//i.test(url)) return <>{children}</>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      {children}
+      <span className="visually-hidden"> (se deschide într-o filă nouă)</span>
+    </a>
   );
 }
 

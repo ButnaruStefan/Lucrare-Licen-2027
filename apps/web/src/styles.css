@@ -770,7 +770,7 @@ button:disabled {
   gap: 0.5rem;
 }
 
-.rule > details {
+:is(.rule, .item-card) > details {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -780,13 +780,13 @@ button:disabled {
     box-shadow 150ms var(--ease-out);
 }
 
-.rule > details:hover,
-.rule > details[open] {
+:is(.rule, .item-card) > details:hover,
+:is(.rule, .item-card) > details[open] {
   border-color: var(--border-strong);
   box-shadow: var(--shadow);
 }
 
-.rule > details > summary {
+:is(.rule, .item-card) > details > summary {
   cursor: pointer;
   padding: 0.85rem 1.1rem;
   display: flex;
@@ -2359,6 +2359,74 @@ button:disabled {
   margin: 0.5rem 0 0;
 }
 
+/*
+ * Inchise, panourile au aceeasi inaltime (randul grilei), cu butonul "Arata tot" jos; cand unul e
+ * deschis, celelalte nu se mai intind dupa el (ar ramane goale).
+ */
+.info-panels:has(.info-panel--open) {
+  align-items: start;
+}
+
+.info-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.info-panel__description--short {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.info-panel__content li {
+  overflow-wrap: anywhere;
+}
+
+.info-panel--open .info-panel__content li:nth-child(n + 4) {
+  animation: aparitie 320ms var(--ease-out) both;
+}
+
+.info-panel__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: none;
+  font-weight: 600;
+  font-size: 0.9rem;
+  transition: background-color 150ms var(--ease-out);
+}
+
+.info-panel__content {
+  margin-bottom: 0.9rem;
+}
+
+.info-panel__toggle:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+}
+
+.info-panel__toggle-chevron {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 250ms var(--ease-out);
+}
+
+.info-panel--open .info-panel__toggle-chevron {
+  transform: translateY(2px) rotate(225deg);
+}
+
 @media (max-width: 52rem) {
   .overview__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2391,26 +2459,26 @@ button:disabled {
 /* --- Rezultatele pe reguli: aspect si animatii --- */
 
 /* Intrarea listei, in cascada (la incarcare si la schimbarea filtrului) */
-.rule {
+:is(.rule, .item-card) {
   animation: intrare-regula 420ms var(--ease-out) both;
 }
 
-.rule:nth-child(2) {
+:is(.rule, .item-card):nth-child(2) {
   animation-delay: 40ms;
 }
-.rule:nth-child(3) {
+:is(.rule, .item-card):nth-child(3) {
   animation-delay: 80ms;
 }
-.rule:nth-child(4) {
+:is(.rule, .item-card):nth-child(4) {
   animation-delay: 120ms;
 }
-.rule:nth-child(5) {
+:is(.rule, .item-card):nth-child(5) {
   animation-delay: 160ms;
 }
-.rule:nth-child(6) {
+:is(.rule, .item-card):nth-child(6) {
   animation-delay: 200ms;
 }
-.rule:nth-child(n + 7) {
+:is(.rule, .item-card):nth-child(n + 7) {
   animation-delay: 240ms;
 }
 
@@ -2421,22 +2489,22 @@ button:disabled {
   }
 }
 
-.rule > details {
+:is(.rule, .item-card) > details {
   transition:
     border-color 200ms var(--ease-out),
     box-shadow 200ms var(--ease-out),
     transform 200ms var(--ease-out);
 }
 
-.rule > details:hover {
+:is(.rule, .item-card) > details:hover {
   transform: translateY(-1px);
 }
 
-.rule > details[open] {
+:is(.rule, .item-card) > details[open] {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
-.rule > details > summary {
+:is(.rule, .item-card) > details > summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
@@ -2445,7 +2513,7 @@ button:disabled {
   list-style: none;
 }
 
-.rule > details > summary::-webkit-details-marker {
+:is(.rule, .item-card) > details > summary::-webkit-details-marker {
   display: none;
 }
 
@@ -2492,12 +2560,17 @@ button:disabled {
   color: var(--neutral-text);
 }
 
+.rule__token--info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
 .rule__token--ok {
   background: var(--ok-bg);
   color: var(--ok-text);
 }
 
-.rule > details:hover .rule__token {
+:is(.rule, .item-card) > details:hover .rule__token {
   transform: scale(1.06) rotate(-4deg);
 }
 
@@ -2548,7 +2621,7 @@ button:disabled {
   transform: translateY(-2px) rotate(45deg);
 }
 
-.rule > details[open] .rule__chevron {
+:is(.rule, .item-card) > details[open] .rule__chevron {
   transform: rotate(180deg);
   background: var(--accent-soft);
   color: var(--accent-soft-text);
@@ -2558,12 +2631,12 @@ button:disabled {
  * Deschiderea lina a sectiunilor (<details>): inaltimea creste de la 0 la "auto".
  * Functioneaza in browserele noi (Chrome 131+); in celelalte, sectiunea se deschide instant.
  */
-.rule > details,
+:is(.rule, .item-card) > details,
 .fold {
   interpolate-size: allow-keywords;
 }
 
-.rule > details::details-content,
+:is(.rule, .item-card) > details::details-content,
 .fold::details-content {
   block-size: 0;
   overflow: clip;
@@ -2572,26 +2645,26 @@ button:disabled {
     content-visibility 320ms allow-discrete;
 }
 
-.rule > details[open]::details-content,
+:is(.rule, .item-card) > details[open]::details-content,
 .fold[open]::details-content {
   block-size: auto;
 }
 
 /* Continutul unei reguli deschise apare pe rand */
-.rule > details[open] > .rule__body > * {
+:is(.rule, .item-card) > details[open] > .rule__body > * {
   animation: aparitie 380ms var(--ease-out) both;
 }
 
-.rule > details[open] > .rule__body > :nth-child(2) {
+:is(.rule, .item-card) > details[open] > .rule__body > :nth-child(2) {
   animation-delay: 40ms;
 }
-.rule > details[open] > .rule__body > :nth-child(3) {
+:is(.rule, .item-card) > details[open] > .rule__body > :nth-child(3) {
   animation-delay: 80ms;
 }
-.rule > details[open] > .rule__body > :nth-child(4) {
+:is(.rule, .item-card) > details[open] > .rule__body > :nth-child(4) {
   animation-delay: 120ms;
 }
-.rule > details[open] > .rule__body > :nth-child(n + 5) {
+:is(.rule, .item-card) > details[open] > .rule__body > :nth-child(n + 5) {
   animation-delay: 160ms;
 }
 
@@ -2701,7 +2774,7 @@ button:disabled {
 }
 
 @media (max-width: 36rem) {
-  .rule > details > summary {
+  :is(.rule, .item-card) > details > summary {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
@@ -2711,7 +2784,7 @@ button:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rule > details::details-content,
+  :is(.rule, .item-card) > details::details-content,
   .fold::details-content {
     transition: none;
   }
@@ -3282,44 +3355,21 @@ button:disabled {
   list-style: none;
 }
 
-.layout-issue {
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--warn-text);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-
-.layout-issue--visible {
-  border-left-color: var(--error-text);
-}
-
-.layout-issue__summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.75rem;
-  padding: 0.85rem 1rem;
-  cursor: pointer;
-}
-
 .layout-issue__title {
   font-weight: 700;
 }
 
 .layout-issue__range {
-  color: var(--muted);
-  font-size: 0.925rem;
   font-variant-numeric: tabular-nums;
 }
 
-.layout-issue__body {
-  padding: 0 1rem 1rem;
-  border-top: 1px solid var(--border);
+/* Dovada (masuratorile, captura, notele) ramane mereu vizibila, inaintea sectiunilor pliabile */
+.layout-issue__evidence {
+  margin-bottom: 0.9rem;
 }
 
-.layout-issue__body > p:first-child {
-  margin-top: 0.85rem;
+.layout-issue__evidence > :first-child {
+  margin-top: 0.75rem;
 }
 
 .layout-issue__heading {
@@ -3442,53 +3492,12 @@ button:disabled {
   list-style: none;
 }
 
-.manual-check {
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--info-text);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+.manual-check__intro {
+  margin-bottom: 0.9rem;
 }
 
-.manual-check--pass {
-  border-left-color: var(--ok-text);
-}
-
-.manual-check--fail {
-  border-left-color: var(--error-text);
-}
-
-.manual-check--not_applicable,
-.manual-check--auto_not_applicable,
-.manual-check--cannot_determine {
-  border-left-color: var(--border-strong);
-}
-
-.manual-check__summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.75rem;
-  padding: 0.85rem 1rem;
-  cursor: pointer;
-}
-
-.manual-check__title {
-  font-weight: 700;
-}
-
-.manual-check__criteria {
-  color: var(--muted);
-  font-size: 0.925rem;
-}
-
-.manual-check__body {
-  padding: 0 1rem 1rem;
-  border-top: 1px solid var(--border);
-}
-
-.manual-check__body > p:first-child {
-  margin-top: 0.85rem;
+.manual-check__pass-when {
+  margin: 0.75rem 0 0;
 }
 
 .manual-check__heading {
@@ -3529,10 +3538,8 @@ button:disabled {
   color: var(--muted);
 }
 
-.manual-check__form {
-  margin-top: 1rem;
-  padding-top: 0.25rem;
-  border-top: 1px dashed var(--border);
+.manual-check__form > :first-child {
+  margin-top: 0;
 }
 
 .manual-check__form textarea {
