@@ -19,6 +19,9 @@
  * conteaza" si ce contine pagina sunt mereu vizibile, apoi sectiunile pliabile: pasii, titlurile
  * gasite (doar la verificarea titlurilor), criteriile si sursele, rezultatul tau (formularul).
  *
+ * Se deschide cate o verificare: deschiderea uneia le inchide pe celelalte (`ACCORDION`); ce ai
+ * scris intr-un formular nesalvat ramane (cardul doar se inchide).
+ *
  * Accesibilitate: fiecare verificare e un <details>; rezultatul e un grup de butoane radio
  * (fieldset + legend); erorile sunt legate de campuri (aria-describedby, aria-invalid), iar
  * salvarea e anuntata de cititorul de ecran (role="status").
@@ -27,6 +30,7 @@ import { useId, useState, type FormEvent } from 'react';
 import type { ManualCheck, ManualResult, PageFacts, Scan, ScanManualChecks } from '@ro-a11y/shared';
 import { ApiRequestError } from '../api/client';
 import { useManualChecks, useSaveManualCheck } from '../api/queries';
+import { ACCORDION, keepOpenedInView } from '../lib/accordion';
 import { CollapsibleSection } from './CollapsibleSection';
 import { ErrorMessage, Loading } from './Feedback';
 import { Icon, type IconName } from './Icon';
@@ -183,7 +187,11 @@ function ManualCheckItem({
   const sourceCount = check.criteria.length + check.sources.length;
   return (
     <li className="item-card">
-      <details className={`manual-check manual-check--${check.status}`}>
+      <details
+        className={`manual-check manual-check--${check.status}`}
+        name={ACCORDION.manual}
+        onToggle={keepOpenedInView}
+      >
         <summary className="manual-check__summary">
           <span className={`rule__token rule__token--${token.tone}`}>
             <Icon name={token.icon} />

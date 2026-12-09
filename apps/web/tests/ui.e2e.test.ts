@@ -465,6 +465,25 @@ describe('pagina scanarii', () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it('se deschide cate o regula: deschiderea alteia o inchide pe prima', async () => {
+    await mockApi(page);
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    const rules = page.locator('.rule > details');
+    await rules.nth(0).locator(':scope > summary').click();
+    expect(await rules.nth(0).getAttribute('open')).not.toBeNull();
+    // Din tastatura, ca orice <details>
+    await rules.nth(1).locator(':scope > summary').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => rules.nth(1).getAttribute('open')).not.toBeNull();
+    expect(await rules.nth(0).getAttribute('open')).toBeNull();
+    // Sectiunile din interior nu fac parte din grup: se deschid independent
+    const folds = rules.nth(1).locator('details.fold');
+    await folds.nth(0).locator('summary').click();
+    await folds.nth(1).locator('summary').click();
+    expect(await folds.nth(0).getAttribute('open')).not.toBeNull();
+    expect(await rules.nth(1).getAttribute('open')).not.toBeNull();
+  });
+
   it('sectiunile unui rezultat sunt pliate implicit si se deschid din tastatura', async () => {
     await mockApi(page);
     await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
@@ -1113,8 +1132,24 @@ describe('verificarea aspectului paginii', () => {
     await cards.filter({ hasText: 'Se vede sigur' }).getByText('2 semnale').waitFor();
     // Cele trei semnale ale titlului devin un singur card
     expect(await page.locator('details.layout-issue').count()).toBe(4);
+    // Cardurile sunt asezate pe niveluri si, in fiecare nivel, pe tipuri, fiecare tip cu titlul lui
+    // (in datele simulate, regula CSS vine de la API inaintea cardului iesit din container)
+    const kindHeadings = await page.locator('.layout-kind__heading').allTextContents();
+    expect(kindHeadings.map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
+      'Se vede sigur Pagina se derulează pe orizontală (1 semnal)',
+      'Se vede sigur Conținut ieșit din container (1 semnal)',
+      'De confirmat Conținut ieșit din container (1 semnal)',
+      'De confirmat Reguli CSS suprapuse la aceeași lățime (1 semnal)',
+    ]);
     const group = page.locator('details.layout-issue', { hasText: 'la 3 intervale de lățimi' });
     await group.locator(':scope > summary').click();
+
+    // Se deschide cate un semnal
+    const other = page.locator('details.layout-issue').first();
+    await other.locator(':scope > summary').click();
+    expect(await group.getAttribute('open')).toBeNull();
+    await group.locator(':scope > summary').click();
+    expect(await other.getAttribute('open')).toBeNull();
 
     // Intervalele, de la cel mai ingust la cel mai lat; cel fara captura e marcat
     const intervals = group.getByRole('group', { name: /Apare la 3 intervale de lățimi/ });
@@ -1365,7 +1400,12 @@ describe('verificarea manuala', () => {
     await focus.locator('.fold__summary', { hasText: 'Rezultatul tău' }).click();
     expect(await focus.getByLabel('Cine a verificat').inputValue()).toBe('Ștefan Butnaru');
 
-    // Stergerea: verificarea redevine de facut
+    // Se deschide cate o verificare: deschiderea alteia a inchis-o pe prima
+    expect(await keyboard.getAttribute('open')).toBeNull();
+
+    // Stergerea: verificarea redevine de facut (redeschisa, sectiunea "Rezultatul tau" e tot deschisa)
+    await keyboard.locator(':scope > summary').click();
+    expect(await focus.getAttribute('open')).toBeNull();
     await keyboard.getByRole('button', { name: 'Șterge rezultatul' }).click();
     await keyboard.getByText('Rezultatul a fost șters', { exact: false }).waitFor();
     await expect

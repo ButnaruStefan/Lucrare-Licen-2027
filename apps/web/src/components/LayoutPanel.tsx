@@ -10,6 +10,9 @@
  *     cum se repara si sursa regulii;
  *   - breakpoint-urile gasite in CSS-ul paginii si eticheta meta viewport (informativ).
  *
+ * Cardurile sunt asezate pe niveluri (sigure intai) si, in fiecare nivel, pe tipuri, fiecare tip
+ * sub un titlu cu numarul lui de semnale (ex. "De confirmat · Continut iesit din container (3)").
+ *
  * Acelasi tip de problema pe acelasi element, la mai multe intervale de latimi (API-ul trimite
  * cate un semnal pe interval, cu aceeasi amprenta), apare intr-un singur card: intervalele se
  * aleg dintr-un grup de butoane radio, iar captura si masuratorile urmeaza intervalul ales.
@@ -18,13 +21,22 @@
  * sageata): deschis, intervalele si captura sunt mereu vizibile, apoi urmeaza sectiunile pliabile
  * (elementele implicate, cum se repara, sursa regulii).
  *
+ * Se deschide cate un semnal: deschiderea unuia le inchide pe celelalte (`ACCORDION`).
+ *
  * Accesibilitate: fiecare semnal e un <details> (se deschide din tastatura); intervalele sunt
  * butoane radio intr-un <fieldset> (sagetile trec de la unul la altul); captura are text
  * alternativ, iar chenarele sunt doar decor (elementele sunt descrise si in text).
  */
-import { useState } from 'react';
-import type { LayoutIssue, Scan, ScanLayout } from '@ro-a11y/shared';
+import { useId, useState } from 'react';
+import {
+  LAYOUT_ISSUE_KINDS,
+  LAYOUT_LEVELS,
+  type LayoutIssue,
+  type Scan,
+  type ScanLayout,
+} from '@ro-a11y/shared';
 import { useScanLayout } from '../api/queries';
+import { ACCORDION, keepOpenedInView } from '../lib/accordion';
 import { CollapsibleSection } from './CollapsibleSection';
 import { EmptyState, ErrorMessage, Loading } from './Feedback';
 import { Icon, type IconName } from './Icon';
@@ -104,11 +116,11 @@ function LayoutResult({ layout }: { layout: ScanLayout }) {
       {groups.length === 0 ? (
         <EmptyState>Nu am găsit defecte de aranjare la lățimile verificate.</EmptyState>
       ) : (
-        <ul className="layout-issues">
-          {groups.map((group) => (
-            <LayoutIssueItem key={group.intervals[0]!.id} group={group} />
+        <div className="layout-kinds">
+          {sectionsByKind(groups).map((section) => (
+            <KindSection key={`${section.level}|${section.kind}`} section={section} />
           ))}
-        </ul>
+        </div>
       )}
 
       <BreakpointDetails layout={layout} />
@@ -162,6 +174,52 @@ export function groupIssues(issues: LayoutIssue[]): LayoutIssueGroup[] {
   return [...groups.values()];
 }
 
+/** Cardurile de acelasi nivel si acelasi tip, afisate impreuna, sub un titlu. */
+export interface LayoutKindSection {
+  level: LayoutIssue['level'];
+  kind: LayoutIssue['kind'];
+  groups: LayoutIssueGroup[];
+}
+
+/**
+ * Imparte cardurile pe niveluri (sigure intai) si, in fiecare nivel, pe tipuri, in ordinea fixa a
+ * tipurilor din contract (derulare, taiat la margine, suprapuse, iesit din container, reguli CSS,
+ * meta viewport). In fiecare tip ramane ordinea de la API: de la latimea cea mai mare la cea mai mica.
+ */
+export function sectionsByKind(groups: LayoutIssueGroup[]): LayoutKindSection[] {
+  const sections: LayoutKindSection[] = [];
+  for (const level of LAYOUT_LEVELS) {
+    for (const kind of LAYOUT_ISSUE_KINDS) {
+      const same = groups.filter((g) => g.level === level && g.intervals[0]!.kind === kind);
+      if (same.length > 0) sections.push({ level, kind, groups: same });
+    }
+  }
+  return sections;
+}
+
+function KindSection({ section }: { section: LayoutKindSection }) {
+  const headingId = useId();
+  const count = section.groups.length;
+  return (
+    <section className="layout-kind" aria-labelledby={headingId}>
+      <h3 id={headingId} className="layout-kind__heading">
+        <span className={`badge badge--layout-${section.level}`}>
+          {LAYOUT_LEVEL_LABELS[section.level]}
+        </span>{' '}
+        {LAYOUT_KIND_INFO[section.kind].title}{' '}
+        <span className="layout-kind__count">
+          ({count} {count === 1 ? 'semnal' : 'semnale'})
+        </span>
+      </h3>
+      <ul className="layout-issues">
+        {section.groups.map((group) => (
+          <LayoutIssueItem key={group.intervals[0]!.id} group={group} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Intervalul, pe scurt, pentru butoanele de alegere (ex. "600–752 px"). */
 function shortRange(issue: LayoutIssue): string {
   const { widthMin: min, widthMax: max } = issue;
@@ -196,7 +254,11 @@ function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
   const elementCount = issue.elements.length;
   return (
     <li className="item-card">
-      <details className={`layout-issue layout-issue--${issue.level}`}>
+      <details
+        className={`layout-issue layout-issue--${issue.level}`}
+        name={ACCORDION.layout}
+        onToggle={keepOpenedInView}
+      >
         <summary className="layout-issue__summary">
           <span
             className={`rule__token rule__token--${issue.level === 'visible' ? 'error' : 'warn'}`}

@@ -15,6 +15,8 @@
  * unele texte au sigur contrast prea mic, la altele axe-core nu poate masura, de ex. text peste o
  * imagine). In acest caz, rezultatul spune unde mai apare regula si ofera trecerea acolo.
  *
+ * Se deschide cate o regula: deschiderea uneia le inchide pe celelalte (`ACCORDION`).
+ *
  * Harta problemelor: rezultatul anunta pagina cand e sub mouse, cand are focus si cand e deschis
  * (`onHoverChange`, `onFocusChange`, `onOpenChange`), ca elementele lui sa fie evidentiate pe
  * captura. Numarul regulii (`mapNumber`) apare si pe chenarele din captura.
@@ -23,6 +25,7 @@
  * niciodata interpretat, deci un site rau intentionat nu poate injecta cod in aplicatia noastra.
  */
 import type { Impact, ResultCategory, RuleResult } from '@ro-a11y/shared';
+import { ACCORDION, keepOpenedInView } from '../lib/accordion';
 import { CATEGORY_LABELS } from '../lib/labels';
 import { ImpactBadge } from './Badges';
 import { CollapsibleSection } from './CollapsibleSection';
@@ -125,7 +128,11 @@ export function RuleResultItem({
     >
       <details
         id={`regula-${result.id}`}
-        onToggle={(e) => onOpenChange?.(result.id, e.currentTarget.open)}
+        name={ACCORDION.rules}
+        onToggle={(e) => {
+          onOpenChange?.(result.id, e.currentTarget.open);
+          keepOpenedInView(e);
+        }}
       >
         <summary>
           <span className={`rule__token rule__token--${token.tone}`}>

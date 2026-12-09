@@ -838,6 +838,11 @@ button:disabled {
   cursor: pointer;
 }
 
+/* Cand un card deschis e adus pe ecran, titlul lui nu se lipeste de marginea de sus */
+:is(.rule, .item-card) > details > summary {
+  scroll-margin-top: 1rem;
+}
+
 .rule__body {
   padding: 0 1rem 1rem;
   border-top: 1px solid var(--border);
@@ -3389,7 +3394,28 @@ button:disabled {
   color: var(--neutral-text);
 }
 
-.layout-issues {
+/* Cardurile, pe niveluri si tipuri: un titlu mic deasupra fiecarui tip */
+.layout-kinds {
+  display: grid;
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.layout-kind__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.layout-kind__count {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.layout-kind .layout-issues {
   margin-top: 0.6rem;
 }
 
