@@ -450,6 +450,18 @@ describe('verificarea aspectului paginii', () => {
                   },
                   boxes: [{ x: 0, y: 24, width: 1200, height: 100 }],
                 },
+                {
+                  // Acelasi element (aceeasi amprenta), la alt interval: se numara o singura data
+                  kind: 'derulare-orizontala',
+                  level: 'visible',
+                  widthMin: 300,
+                  widthMax: 310,
+                  elements: [{ selector: '#lat', htmlSnippet: '<div id="lat">', text: 'Tabel' }],
+                  details: { overflowPx: 380, pageWidth: 680 },
+                  fingerprint: 'd1',
+                  image: null,
+                  boxes: [],
+                },
               ],
             },
           }
@@ -463,6 +475,7 @@ describe('verificarea aspectului paginii', () => {
   }
 
   it('o scanare doar de aspect: fara axe-core, cu sumarul si semnalele (sigure primele)', async () => {
+    // Sumarul numara problemele distincte: cele doua intervale ale derularii (amprenta d1) = 1
     const { scan, project } = await createLayoutScan(true);
 
     const dto = scanSchema.parse((await request(app).get(`/api/v1/scans/${scan.id}`)).body);
@@ -484,8 +497,11 @@ describe('verificarea aspectului paginii', () => {
     });
     expect(layout.issues.map((i) => i.kind)).toEqual([
       'derulare-orizontala',
+      'derulare-orizontala',
       'media-queries-suprapuse',
     ]);
+    // Amprenta ajunge in raspuns: interfata grupeaza intervalele aceluiasi element
+    expect(layout.issues.map((i) => i.fingerprint)).toEqual(['d1', 'd1', 'm1']);
     const scroll = layout.issues[0]!;
     expect(scroll.image).toEqual({
       url: `/api/v1/scans/${scan.id}/layout/issues/${scroll.id}/image`,

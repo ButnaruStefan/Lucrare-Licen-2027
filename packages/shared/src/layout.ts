@@ -89,6 +89,12 @@ export const layoutIssueSchema = z.object({
   widthMax: z.number().int().nullable(),
   elements: z.array(layoutElementSchema),
   details: layoutDetailsSchema,
+  /**
+   * Amprenta semnalului: acelasi tip pe aceleasi elemente are aceeasi amprenta. Un element cu
+   * probleme la mai multe intervale de latimi da cate un semnal pe interval, toate cu aceeasi
+   * amprenta: interfata le arata impreuna, iar sumarul le numara o singura data.
+   */
+  fingerprint: z.string(),
   /** Captura decupata in jurul elementelor, la latimea problemei (null = fara captura). */
   image: z
     .object({

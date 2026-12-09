@@ -113,6 +113,7 @@ function toScanDto(
 
 /**
  * Sumarul verificarii aspectului (cate semnale, pe niveluri) pentru mai multe scanari odata.
+ * Un element cu probleme la mai multe intervale de latimi (aceeasi amprenta) se numara o data.
  * O scanare fara verificarea aspectului nu apare in rezultat.
  */
 export async function loadLayoutSummaries(
@@ -128,15 +129,15 @@ export async function loadLayoutSummaries(
   for (const l of layouts) {
     result.set(l.scanId, { visible: 0, possible: 0, info: 0, failed: l.error !== null });
   }
-  const counts = await db.layoutIssue.groupBy({
-    by: ['scanId', 'level'],
+  // Un rand pe fiecare amprenta distincta (scanare, nivel, amprenta)
+  const distinct = await db.layoutIssue.groupBy({
+    by: ['scanId', 'level', 'fingerprint'],
     where: { scanId: { in: scanIds } },
-    _count: { _all: true },
   });
-  for (const c of counts) {
+  for (const c of distinct) {
     const summary = result.get(c.scanId);
     if (summary && (c.level === 'visible' || c.level === 'possible' || c.level === 'info')) {
-      summary[c.level] = c._count._all;
+      summary[c.level]++;
     }
   }
   return result;
@@ -341,6 +342,7 @@ export function scansRouter({ db, guardOptions, scanTimeoutMs }: ScansDeps): Rou
           widthMax: i.widthMax,
           elements: z.array(layoutElementSchema).parse(i.elements),
           details: layoutDetailsSchema.parse(i.details),
+          fingerprint: i.fingerprint,
           image:
             i.imageFormat && i.imageWidth && i.imageHeight && i.imageViewport
               ? {

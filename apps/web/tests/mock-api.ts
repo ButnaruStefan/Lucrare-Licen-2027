@@ -110,8 +110,9 @@ export function makeLayoutScan(overrides: Partial<Scan> = {}): Scan {
 }
 
 /**
- * Verificarea aspectului simulata: un semnal sigur (cu captura), unul de confirmat si unul cu
- * capetele intervalului aproximative (s-a terminat timpul cautarii lor).
+ * Verificarea aspectului simulata: un semnal sigur (cu captura), unul de confirmat, unul cu
+ * capetele intervalului aproximative (s-a terminat timpul cautarii lor) si un element cu probleme
+ * la trei intervale de latimi (doua cu captura, unul fara).
  */
 export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
   widths: [1400, 1340, 1280, 768, 767, 320],
@@ -143,6 +144,7 @@ export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
         },
       ],
       details: { pageWidth: 1124, overflowPx: 424, edgeX: 700 },
+      fingerprint: 'amprenta-derulare',
       image: {
         url: '/api/v1/scans/22222222-2222-4222-8222-222222222222/layout/issues/55555555-5555-4555-8555-555555555555/image',
         width: 1124,
@@ -164,6 +166,7 @@ export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
           { text: '(min-width: 768px)', source: 'https://valea-verde.example/stil.css' },
         ],
       },
+      fingerprint: 'amprenta-media',
       image: null,
       boxes: [],
     },
@@ -175,9 +178,40 @@ export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
       widthMax: 1100,
       elements: [{ selector: '.card h4', htmlSnippet: '<h4>Iași Today</h4>', text: 'Iași Today' }],
       details: { overflowPx: 14, approximate: true, captureSkipped: 'not-visible' },
+      fingerprint: 'amprenta-card',
       image: null,
       boxes: [],
     },
+    // Acelasi element, la trei intervale de latimi (aceeasi amprenta): un singur card in interfata
+    ...[
+      { id: '88888888-8888-4888-8888-888888888881', min: 1024, max: 1128, px: 14, shot: 1100 },
+      { id: '88888888-8888-4888-8888-888888888882', min: 320, max: 376, px: 90, shot: 320 },
+      { id: '88888888-8888-4888-8888-888888888883', min: 600, max: 657, px: 50, shot: null },
+    ].map((i) => ({
+      id: i.id,
+      kind: 'iese-din-container',
+      level: 'visible',
+      widthMin: i.min,
+      widthMax: i.max,
+      elements: [
+        {
+          selector: '#stiri h4 > a',
+          htmlSnippet: '<a href="/stiri/proiect">Descrierea proiectului</a>',
+          text: 'Descrierea proiectului',
+        },
+      ],
+      details: i.shot ? { overflowPx: i.px } : { overflowPx: i.px, captureSkipped: 'not-visible' },
+      fingerprint: 'amprenta-titlu-stire',
+      image: i.shot
+        ? {
+            url: `/api/v1/scans/22222222-2222-4222-8222-222222222222/layout/issues/${i.id}/image`,
+            width: 340,
+            height: 120,
+            viewportWidth: i.shot,
+          }
+        : null,
+      boxes: i.shot ? [{ x: 24, y: 24, width: 290, height: 70 }] : [],
+    })),
   ],
 });
 

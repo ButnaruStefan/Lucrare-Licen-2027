@@ -10,9 +10,15 @@
  *     cum se repara si sursa regulii;
  *   - breakpoint-urile gasite in CSS-ul paginii si eticheta meta viewport (informativ).
  *
- * Accesibilitate: fiecare semnal e un <details> (se deschide din tastatura); captura are text
+ * Acelasi tip de problema pe acelasi element, la mai multe intervale de latimi (API-ul trimite
+ * cate un semnal pe interval, cu aceeasi amprenta), apare intr-un singur card: intervalele se
+ * aleg dintr-un grup de butoane radio, iar captura si masuratorile urmeaza intervalul ales.
+ *
+ * Accesibilitate: fiecare semnal e un <details> (se deschide din tastatura); intervalele sunt
+ * butoane radio intr-un <fieldset> (sagetile trec de la unul la altul); captura are text
  * alternativ, iar chenarele sunt doar decor (elementele sunt descrise si in text).
  */
+import { useState } from 'react';
 import type { LayoutIssue, Scan, ScanLayout } from '@ro-a11y/shared';
 import { useScanLayout } from '../api/queries';
 import { EmptyState, ErrorMessage, Loading } from './Feedback';
@@ -53,8 +59,9 @@ function LayoutResult({ layout }: { layout: ScanLayout }) {
     );
   }
 
-  const visible = layout.issues.filter((i) => i.level === 'visible');
-  const possible = layout.issues.filter((i) => i.level === 'possible');
+  const groups = groupIssues(layout.issues);
+  const visible = groups.filter((g) => g.level === 'visible');
+  const possible = groups.filter((g) => g.level === 'possible');
   const widest = layout.widths[0];
   const narrowest = layout.widths.at(-1);
 
@@ -88,12 +95,12 @@ function LayoutResult({ layout }: { layout: ScanLayout }) {
         </li>
       </ul>
 
-      {layout.issues.length === 0 ? (
+      {groups.length === 0 ? (
         <EmptyState>Nu am găsit defecte de aranjare la lățimile verificate.</EmptyState>
       ) : (
         <ul className="layout-issues">
-          {layout.issues.map((issue) => (
-            <LayoutIssueItem key={issue.id} issue={issue} />
+          {groups.map((group) => (
+            <LayoutIssueItem key={group.intervals[0]!.id} group={group} />
           ))}
         </ul>
       )}
@@ -121,9 +128,54 @@ function uniqueBreakpoints(layout: ScanLayout): number {
   return new Set(layout.breakpoints.map((b) => b.px)).size;
 }
 
-function LayoutIssueItem({ issue }: { issue: LayoutIssue }) {
+/**
+ * Aceeasi problema (acelasi tip, acelasi nivel) pe acelasi element: semnalele ei, cate unul pe
+ * fiecare interval de latimi, ordonate de la latimea cea mai mica la cea mai mare.
+ */
+export interface LayoutIssueGroup {
+  level: LayoutIssue['level'];
+  intervals: LayoutIssue[];
+}
+
+/**
+ * Grupeaza semnalele dupa amprenta (tip + elemente) si nivel, in ordinea in care vin de la API
+ * (sigure intai). Semnalele fara elemente (ex. media queries suprapuse) au amprenta dupa regulile
+ * lor, deci raman separate cand regulile difera.
+ */
+export function groupIssues(issues: LayoutIssue[]): LayoutIssueGroup[] {
+  const groups = new Map<string, LayoutIssueGroup>();
+  for (const issue of issues) {
+    const key = `${issue.level}|${issue.fingerprint}`;
+    const group = groups.get(key) ?? { level: issue.level, intervals: [] };
+    group.intervals.push(issue);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    group.intervals.sort((a, b) => (a.widthMin ?? Infinity) - (b.widthMin ?? Infinity));
+  }
+  return [...groups.values()];
+}
+
+/** Intervalul, pe scurt, pentru butoanele de alegere (ex. "600–752 px"). */
+function shortRange(issue: LayoutIssue): string {
+  const { widthMin: min, widthMax: max } = issue;
+  if (min === null || max === null) return 'oricare lățime';
+  const about = issue.details.approximate ? 'aprox. ' : '';
+  return min === max ? `${about}${min} px` : `${about}${min}–${max} px`;
+}
+
+function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
+  const { intervals } = group;
+  // Implicit: primul interval care are captura (altfel primul)
+  const [selectedId, setSelectedId] = useState(
+    () => (intervals.find((i) => i.image) ?? intervals[0]!).id,
+  );
+  const issue = intervals.find((i) => i.id === selectedId) ?? intervals[0]!;
   const info = LAYOUT_KIND_INFO[issue.kind];
-  const range = widthRangeLabel(issue.widthMin, issue.widthMax, issue.details.approximate);
+  const many = intervals.length > 1;
+  const range = many
+    ? `la ${intervals.length} intervale de lățimi`
+    : widthRangeLabel(issue.widthMin, issue.widthMax, issue.details.approximate);
   return (
     <li>
       <details className={`layout-issue layout-issue--${issue.level}`}>
@@ -136,6 +188,38 @@ function LayoutIssueItem({ issue }: { issue: LayoutIssue }) {
         </summary>
         <div className="layout-issue__body">
           <p>{info.explanation}</p>
+          {many && (
+            <fieldset className="filters__group layout-issue__intervals">
+              <legend>
+                Apare la {intervals.length} intervale de lățimi. Alege unul ca să-i vezi captura:
+              </legend>
+              <div className="segmented">
+                {intervals.map((interval) => (
+                  <label key={interval.id} className="segmented__option">
+                    <input
+                      type="radio"
+                      name={`interval-${intervals[0]!.id}`}
+                      value={interval.id}
+                      checked={interval.id === issue.id}
+                      onChange={() => setSelectedId(interval.id)}
+                    />
+                    <span>
+                      {shortRange(interval)}
+                      {!interval.image && ' · fără captură'}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {many && (
+            <p className="layout-issue__selected" aria-live="polite">
+              Intervalul ales:{' '}
+              {widthRangeLabel(issue.widthMin, issue.widthMax, issue.details.approximate) ??
+                'la orice lățime'}
+              .
+            </p>
+          )}
           {issue.details.rotation !== undefined && (
             <p className="notice notice--info layout-issue__rotation">
               Apare pe un carusel care se rotește singur, după ce acesta trece la alte carduri (
@@ -152,6 +236,12 @@ function LayoutIssueItem({ issue }: { issue: LayoutIssue }) {
               Nu am putut face o captură: când am fotografiat pagina, elementul nu se mai vedea pe
               ecran (de exemplu, un carusel care se rotește singur trecuse la alte carduri).
               Verifică în modul responsive al browserului, la lățimea indicată.
+            </p>
+          )}
+          {many && !issue.image && !issue.details.captureSkipped && (
+            <p className="muted layout-issue__no-image">
+              Pentru acest interval nu avem o captură. Verifică în modul responsive al browserului,
+              la lățimea indicată, sau alege un interval care are captură.
             </p>
           )}
           {issue.elements.length > 0 && (

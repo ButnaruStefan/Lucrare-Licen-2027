@@ -7,6 +7,7 @@
  *      (in modul luminos si in cel intunecat), iar focusul si tastatura functioneaza corect;
  *   3. securitatea: un fragment HTML rau intentionat din pagina scanata e afisat ca text.
  */
+import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
@@ -39,8 +40,9 @@ let page: Page;
 
 beforeAll(async () => {
   vite = await createServer({
-    configFile: new URL('../vite.config.ts', import.meta.url).pathname,
-    root: new URL('..', import.meta.url).pathname,
+    // fileURLToPath (nu `.pathname`): pe Windows, `.pathname` da "/C:/..." si Vite nu gaseste fisierul
+    configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
+    root: fileURLToPath(new URL('..', import.meta.url)),
     server: { port: 5199, strictPort: false },
     logLevel: 'silent',
   });
@@ -1036,6 +1038,56 @@ describe('verificarea aspectului paginii', () => {
     await darkPage.getByText('marginea ecranului').waitFor();
     expect(await axeViolations(darkPage)).toEqual([]);
     await dark.close();
+  });
+
+  it('acelasi element la mai multe intervale apare intr-un singur card; captura urmeaza intervalul ales', async () => {
+    await mockApi(page, { scanSequence: [makeLayoutScan()] });
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+
+    // Sumarul numara problemele distincte: derularea si titlul stirii (sigure), plus doua de confirmat
+    const cards = page.locator('.summary-card');
+    await cards.filter({ hasText: 'Se vede sigur' }).getByText('2 semnale').waitFor();
+    // Cele trei semnale ale titlului devin un singur card
+    expect(await page.locator('details.layout-issue').count()).toBe(4);
+    const group = page.locator('details.layout-issue', { hasText: 'la 3 intervale de lățimi' });
+    await group.locator('summary').click();
+
+    // Intervalele, de la cel mai ingust la cel mai lat; cel fara captura e marcat
+    const intervals = group.getByRole('group', { name: /Apare la 3 intervale de lățimi/ });
+    const options = intervals.getByRole('radio');
+    expect(await intervals.locator('label').allInnerTexts()).toEqual([
+      '320–376 px',
+      '600–657 px · fără captură',
+      '1024–1128 px',
+    ]);
+    // Implicit: primul interval cu captura
+    expect(await options.nth(0).isChecked()).toBe(true);
+    await group.getByText('Intervalul ales: la lățimi între 320 și 376 px.').waitFor();
+    await group.getByText('Iese cu 90 px.').waitFor();
+    await group
+      .getByRole('img', {
+        name: 'Captura paginii la lățimea de 320 px, în jurul elementelor implicate.',
+      })
+      .waitFor();
+    expect(await axeViolations()).toEqual([]);
+
+    // Din tastatura: sagetile schimba intervalul, iar captura si masuratorile il urmeaza
+    await options.nth(0).focus();
+    await page.keyboard.press('ArrowRight');
+    await group.getByText('Intervalul ales: la lățimi între 600 și 657 px.').waitFor();
+    await group.getByText('Iese cu 50 px.').waitFor();
+    await group.getByText('Nu am putut face o captură', { exact: false }).waitFor();
+    expect(await group.getByRole('img').count()).toBe(0);
+    await page.keyboard.press('ArrowRight');
+    await group
+      .getByRole('img', {
+        name: 'Captura paginii la lățimea de 1100 px, în jurul elementelor implicate.',
+      })
+      .waitFor();
+    await group.getByText('Iese cu 14 px.').waitFor();
+    // Elementul e descris o singura data
+    expect(await group.locator('.layout-issue__elements > li').count()).toBe(1);
+    expect(await axeViolations()).toEqual([]);
   });
 
   it('cu ambele verificari, un selector mare arata cate o sectiune; detaliile tehnice sunt la final', async () => {

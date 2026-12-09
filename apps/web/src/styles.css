@@ -3327,6 +3327,18 @@ button:disabled {
   font-size: 1rem;
 }
 
+.layout-issue__intervals {
+  margin: 0.85rem 0 0;
+}
+
+.layout-issue__intervals .segmented__option span {
+  font-variant-numeric: tabular-nums;
+}
+
+.layout-issue__selected {
+  color: var(--muted);
+}
+
 .layout-issue__facts {
   font-weight: 600;
 }
