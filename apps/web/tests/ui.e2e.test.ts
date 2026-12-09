@@ -405,7 +405,8 @@ describe('pagina scanarii', () => {
     await page.locator('.rule summary').first().click();
     await page.locator('.fold__summary', { hasText: 'Unde apare' }).first().click();
 
-    await page.getByText(HOSTILE_HTML).waitFor();
+    // (fragmentul apare si in "Cum repari", ca "inainte"; aici il cautam in "Unde apare")
+    await page.locator('.element__html').getByText(HOSTILE_HTML).waitFor();
     expect(await page.locator('.rule img').count()).toBe(0);
     await page.waitForTimeout(300);
     expect(dialogOpened).toBe(false);
@@ -438,11 +439,29 @@ describe('pagina scanarii', () => {
     expect(text).toContain('Neevaluată');
     expect(text).toContain('Nu reprezintă o concluzie juridică');
 
-    // Remedierea: exemplul "inainte / dupa"
+    // Remedierea: exemplul "inainte / dupa" e construit din elementul real (imaginea afectata),
+    // cu locul de completat evidentiat; codul ramane text (nu e interpretat)
     await rule.locator('.fold__summary', { hasText: 'Cum repari' }).click();
-    await rule
-      .getByText('<img src="sediu.jpg" alt="Intrarea principală în sediul primăriei">')
+    const howTo = rule.locator('details.fold', { hasText: 'Cum repari' });
+    await howTo.getByText('Pentru elementul afectat', { exact: false }).waitFor();
+    expect(await howTo.getByText('Exemplu:').count()).toBe(0);
+    await expect
+      .poll(() => howTo.locator('.code--after').innerText())
+      .toBe(`<img src="x" onerror="alert('xss')" alt="Text potrivit"><script>alert(1)</script>`);
+    expect(await howTo.locator('.code--after mark').allInnerTexts()).toEqual(['Text potrivit']);
+    await howTo
+      .getByText('Înlocuiește „Text potrivit” cu ce arată imaginea', { exact: false })
       .waitFor();
+    expect(await page.locator('.rule img').count()).toBe(0);
+    expect(await axeViolations()).toEqual([]);
+
+    // O regula fara reparatie construita din element (region: reparatia e la nivelul paginii):
+    // exemplul general, marcat "Exemplu:"
+    const region = page.locator('.rule', { hasText: 'region' });
+    await region.locator(':scope > details > summary').click();
+    await region.locator('.fold__summary', { hasText: 'Cum repari' }).click();
+    await region.getByText('exemplu înainte / după').waitFor();
+    await region.getByText('Exemplu:', { exact: true }).waitFor();
     expect(await axeViolations()).toEqual([]);
   });
 

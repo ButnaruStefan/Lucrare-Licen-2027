@@ -20,6 +20,7 @@ de TypeScript in cealalta, la compilare, nu in fata utilizatorului.
 | `src/manual.ts`        | Verificarea manuala: verificarile, rezultatele, ce contine pagina, progresul, validarea unei salvari                |
 | `src/audits.ts`        | Auditurile pe mai multe pagini: paginile gasite, alegerea lor, rezultatele pe site                                  |
 | `src/page-labels.ts`   | Nume distincte pentru paginile unui site (ex. doua pagini "Iasi" devin "Evenimente › Iasi" si "Voluntariat › Iasi") |
+| `src/fix-example.ts`   | Reparatia propusa pe elementul real ("inainte / dupa" din fragmentul HTML; la contrast, culoarea calculata)         |
 | `src/traceability.ts`  | Lantul de trasabilitate al unei probleme (WCAG, EN, OUG, aplicabilitate)                                            |
 | `src/legal-profile.ts` | Profilul juridic OUG 112/2018: raspunsurile, regula "ce intrebari se pun", evaluarea                                |
 

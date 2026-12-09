@@ -12,3 +12,4 @@ export * from './layout';
 export * from './manual';
 export * from './page-labels';
 export * from './traceability';
+export * from './fix-example';

@@ -986,6 +986,48 @@ button:disabled {
   background: color-mix(in srgb, var(--ok-bg) 60%, var(--surface));
 }
 
+.remediation__example-label {
+  margin: 0.9rem 0 0.35rem;
+  font-weight: 700;
+}
+
+.remediation__selector {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* Locul de completat ("Text potrivit") din exemplul construit pe elementul real */
+.code__placeholder {
+  padding: 0 0.2rem;
+  border-radius: 3px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-weight: 700;
+  outline: 1px dashed currentColor;
+}
+
+.remediation__others {
+  margin: 0.75rem 0 0.25rem;
+  font-weight: 600;
+}
+
+.remediation__colors {
+  padding-left: 1.25rem;
+}
+
+.remediation__colors li + li {
+  margin-top: 0.3rem;
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  vertical-align: -0.1rem;
+}
+
 .remediation__status {
   font-size: 0.85rem;
 }
@@ -3345,6 +3387,10 @@ button:disabled {
 .badge--layout-info {
   background: var(--neutral-bg);
   color: var(--neutral-text);
+}
+
+.layout-issues {
+  margin-top: 0.6rem;
 }
 
 .layout-issues {

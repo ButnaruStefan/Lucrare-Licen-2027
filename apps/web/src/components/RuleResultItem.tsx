@@ -5,7 +5,8 @@
  * gravitatea, criteriile WCAG si, in dreapta, numarul de elemente. Deschis: un rezumat scurt mereu vizibil ("Pe scurt") si sectiuni pliabile, in ordinea
  * in care le cauta de obicei utilizatorul:
  *   1. Unde apare (elementele afectate)   -> "unde e problema?"
- *   2. Cum repari                          -> "ce fac?"
+ *   2. Cum repari                          -> "ce fac?" (exemplul e construit din elementul
+ *                                             real, la regulile unde se poate)
  *   3. Cum verifici reparatia              -> dupa reparare
  *   4. Trasabilitate normativa             -> WCAG -> EN 301 549 -> OUG 112/2018
  *   5. Detalii tehnice                     -> regula axe, documentatia, textul original
@@ -26,7 +27,7 @@ import { CATEGORY_LABELS } from '../lib/labels';
 import { ImpactBadge } from './Badges';
 import { CollapsibleSection } from './CollapsibleSection';
 import { Icon, type IconName } from './Icon';
-import { HowToFix, HowToVerify } from './RemediationPanel';
+import { elementFixes, HowToFix, HowToVerify } from './RemediationPanel';
 import { TraceabilityExplorer, traceSummary } from './TraceabilityExplorer';
 
 function selectorText(cssSelector: unknown): string {
@@ -106,6 +107,10 @@ export function RuleResultItem({
   const titleRo = result.trace.axeRule.titleRo;
   const summaryRo = result.trace.axeRule.summaryRo;
   const token = tokenFor(result.impact, result.category);
+  // Exemplul "inainte / dupa" construit din elementul real (la regulile unde se poate)
+  const hasPersonalFix =
+    remediation !== null &&
+    elementFixes(result.axeRuleId, result.affectedElements).some((f) => f !== null);
 
   return (
     <li
@@ -241,9 +246,15 @@ export function RuleResultItem({
               <CollapsibleSection
                 title="Cum repari"
                 icon="wrench"
-                hint={`${remediation.howToFix.length} pași · exemplu înainte / după`}
+                hint={`${remediation.howToFix.length} ${remediation.howToFix.length === 1 ? 'pas' : 'pași'} · ${
+                  hasPersonalFix ? 'înainte / după pentru elementul tău' : 'exemplu înainte / după'
+                }`}
               >
-                <HowToFix remediation={remediation} />
+                <HowToFix
+                  remediation={remediation}
+                  axeRuleId={result.axeRuleId}
+                  elements={result.affectedElements}
+                />
               </CollapsibleSection>
               <CollapsibleSection
                 title="Cum verifici reparația"
