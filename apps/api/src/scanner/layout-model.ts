@@ -622,6 +622,33 @@ export const REVEAL_SCRIPT = `async (ids, fallbacks) => {
 }`;
 
 /**
+ * Verificarea rapida pentru rotirea tintita (`captureHidden` din `layout-audit.ts`): pentru fiecare
+ * grup de elemente (cu rezervele lor, vezi RESOLVE_HELPERS), daca macar unul se vede acum in
+ * latimea ferestrei (el sau o copie identica, ex. clona unui card de carusel). Fara derulare si
+ * fara asteptare, deci ieftina (se cheama dupa fiecare pas al caruselului).
+ * `position` = pozitia pe orizontala a elementelor, pe scurt: aceeasi pozitie de doua ori
+ * inseamna ca un carusel a facut o tura completa (sau ca rotirea nu le misca deloc).
+ */
+export const SHOWN_SCRIPT = `(groups) => {
+  ${ID_HELPERS}
+  ${RESOLVE_HELPERS}
+  const shown = groups.map(({ ids, fallbacks }) =>
+    ids.some((id, i) => {
+      const el = resolve(id, fallbacks && fallbacks[i]);
+      return Boolean(el) && shownArea(el) > 0;
+    }),
+  );
+  const position = groups
+    .flatMap(({ ids }) => ids)
+    .map((id) => {
+      const el = state.els.get(id);
+      return el && el.isConnected ? Math.round(el.getBoundingClientRect().left) : "x";
+    })
+    .join(",");
+  return { shown, position };
+}`;
+
+/**
  * Ascunde (`hide` = true) sau readuce elementele date (cu rezervele lor, vezi RESOLVE_HELPERS),
  * prin `visibility: hidden`: elementul dispare din imagine, dar pagina nu se rearanjeaza (isi
  * pastreaza locul). Folosit de verificarea vizuala a suprapunerilor (`visual-check.ts`): o poza cu

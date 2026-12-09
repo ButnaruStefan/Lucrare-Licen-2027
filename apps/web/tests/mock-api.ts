@@ -112,7 +112,7 @@ export function makeLayoutScan(overrides: Partial<Scan> = {}): Scan {
 /**
  * Verificarea aspectului simulata: un semnal sigur (cu captura), unul de confirmat, unul cu
  * capetele intervalului aproximative (s-a terminat timpul cautarii lor) si un element cu probleme
- * la trei intervale de latimi (doua cu captura, unul fara).
+ * la trei intervale de latimi (doua cu captura, una facuta dupa rotirea caruselului; unul fara).
  */
 export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
   widths: [1400, 1340, 1280, 768, 767, 320],
@@ -200,7 +200,11 @@ export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
           text: 'Descrierea proiectului',
         },
       ],
-      details: i.shot ? { overflowPx: i.px } : { overflowPx: i.px, captureSkipped: 'not-visible' },
+      details: !i.shot
+        ? { overflowPx: i.px, captureSkipped: 'not-visible' }
+        : i.min === 1024
+          ? { overflowPx: i.px, capturedAfterRotation: 7 }
+          : { overflowPx: i.px },
       fingerprint: 'amprenta-titlu-stire',
       image: i.shot
         ? {

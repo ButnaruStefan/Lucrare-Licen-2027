@@ -16,7 +16,8 @@
  *  10. un element estompat si deplasat pana ajungi la el nu e raportat (re-verificarea la vedere);
  *  11. timerele lungi (caruselele) si animatiile infinite stau cat dureaza verificarea; un carusel
  *      care se roteste singur e rotit pas cu pas, iar defectul de pe un card ascuns la inceput e
- *      gasit (cu pozitia la care apare);
+ *      gasit (cu pozitia la care apare); un carusel care sare la alt card la redimensionare (ca
+ *      Owl): rotirea tintita aduce cardul cu defectul pe ecran si abia atunci il fotografiaza;
  *  12. verificarea vizuala: un text acoperit de un card opac nu e o suprapunere; doua texte de
  *      aceeasi culoare unul peste altul sunt; doua texte apropiate care nu se ating nu sunt;
  *  13. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
@@ -408,6 +409,65 @@ describe('efecte la derulare si carusele', () => {
       'Primul card',
     );
   }, 90_000);
+
+  it('caruselul care sare la alt card la redimensionare: rotirea tintita aduce cardul cu defectul si il fotografiaza', async () => {
+    // Ca Owl pe primaria-iasi.ro: cand se schimba numarul de carduri pe ecran (aici sub 500 px),
+    // banda e refacuta si sare la cardul 3; inapoi la latimea problemei, cardul cu defectul (primul)
+    // ramane in afara caruselului. Pana la el sunt ~8 rotiri (2 -> 9, apoi 0): peste MAX_ROTATIONS
+    // (cate exact depinde de unde a lasat caruselul rotirea pozitiilor, `auditRotations`).
+    await context.addInitScript(TIMERS_INSTALL_SCRIPT);
+    const cards = Array.from({ length: 10 }, (_, i) =>
+      i === 0
+        ? '<div class="card"><p class="titlu" id="lung">Comunicat de presă: finalizarea proiectului de reabilitare a clădirii fostei băi comunale din centrul orașului</p></div>'
+        : `<div class="card"><p class="titlu">Anunțul ${i + 1}</p></div>`,
+    ).join('');
+    await page.route('http://carusel-owl.test/', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        .carusel { overflow: hidden; margin: 16px; }
+        .banda { display: flex; }
+        .card { flex: 0 0 auto; padding: 8px; }
+        .titlu { margin: 0; height: 3em; overflow: hidden; }
+      </style></head><body>
+      <div class="carusel"><div class="banda">${cards}</div></div>
+      <script>
+        const carusel = document.querySelector('.carusel');
+        const banda = document.querySelector('.banda');
+        const toate = [...document.querySelectorAll('.card')];
+        let activ = 0;
+        let pePagina = innerWidth >= 500 ? 2 : 1;
+        const aranjeaza = () => {
+          const latime = carusel.clientWidth / pePagina;
+          for (const card of toate) card.style.width = latime + 'px';
+          banda.style.transform = 'translateX(' + -activ * latime + 'px)';
+        };
+        addEventListener('resize', () => {
+          const acum = innerWidth >= 500 ? 2 : 1;
+          if (acum !== pePagina) activ = 2;
+          pePagina = acum;
+          aranjeaza();
+        });
+        setInterval(() => {
+          activ = (activ + 1) % toate.length;
+          aranjeaza();
+        }, 2000);
+        aranjeaza();
+      </script></body></html>`,
+      }),
+    );
+    await page.goto('http://carusel-owl.test/');
+    const result = await auditLayout(page);
+
+    const cut = result.issues.filter((i) => i.kind === 'iese-din-container');
+    expect(cut.map((i) => i.elements[0]?.selector)).toEqual(['#lung']);
+    // Fotografiat dupa ce rotirea tintita l-a adus pe ecran, fara motivul "nu se vedea"
+    expect(cut[0]!.image).not.toBeNull();
+    expect(cut[0]!.details.captureSkipped).toBeUndefined();
+    expect(cut[0]!.details.capturedAfterRotation).toBeGreaterThan(0);
+    expect(cut[0]!.boxes.length).toBeGreaterThan(0);
+  }, 120_000);
 
   it('cat dureaza verificarea, timerele lungi si animatiile infinite stau; la final pornesc', async () => {
     await page.setContent(`<!doctype html><html lang="ro"><head>${HEAD}

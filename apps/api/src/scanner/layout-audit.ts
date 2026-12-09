@@ -18,7 +18,10 @@
  *   6. daca pagina are carusele care se rotesc singure (oprite cat verificam), le roteste pas cu
  *      pas si verifica din nou fiecare pozitie (`auditRotations`): cardurile ascunse la inceput
  *      pot avea si ele defecte;
- *   7. readuce fereastra la dimensiunea initiala si functiile paginii (setTimeout) la loc.
+ *   7. semnalele ramase fara captura pentru ca elementul nu se vedea (ex. un card al caruselului
+ *      aflat in afara lui la latimea problemei): roteste caruselul card cu card, la acea latime,
+ *      pana cand elementul ajunge pe ecran, si abia atunci il fotografiaza (`captureHidden`);
+ *   8. readuce fereastra la dimensiunea initiala si functiile paginii (setTimeout) la loc.
  *
  * Are o limita proprie de timp: daca pagina e foarte grea, se opreste si marcheaza verificarea
  * "partiala" (sau capetele unor intervale "aproximative"), fara sa puna in pericol scanarea.
@@ -37,6 +40,7 @@ import {
   META_VIEWPORT_SCRIPT,
   REVEAL_SCRIPT,
   SETTLE_SCRIPT,
+  SHOWN_SCRIPT,
   TIMERS_BEGIN_SCRIPT,
   TIMERS_FREEZE_SCRIPT,
   TIMERS_INSTALL_SCRIPT,
@@ -62,8 +66,12 @@ import {
  * (alegere proprie).
  */
 export const LAYOUT_BUDGET_MS = 45_000;
-/** Cate capturi decupate facem pe pagina, cel mult (alegere proprie: spatiu in baza de date). */
-export const MAX_LAYOUT_SCREENSHOTS = 10;
+/**
+ * Cate capturi decupate facem pe pagina, cel mult (alegere proprie: spatiu in baza de date).
+ * Masurat: ~10 KB pe captura (cel mult 27 KB), deci ~200 KB pe pagina. Era 10; pe primaria-iasi.ro
+ * (7 probleme, 12 intervale cu elemente) limita lasa intervale fara captura.
+ */
+export const MAX_LAYOUT_SCREENSHOTS = 20;
 /**
  * Cat poate dura, cel mult, re-verificarea "la vedere" a semnalelor (si capturile), dupa
  * masuratori (alegere proprie: ~0,5 s pe semnal, deci zeci de semnale; limita scanarii creste
@@ -79,6 +87,14 @@ export const ROTATION_BUDGET_MS = 25_000;
 export const MAX_ROTATIONS = 6;
 /** Pasul latimilor la pozitiile urmatoare ale caruselelor (px; la verificarea de baza: 60). */
 export const ROTATION_STEP = 120;
+/**
+ * Rotirea tintita, pentru capturile lipsa (alegere proprie): cat poate dura, cel mult, si cati
+ * pasi facem, cel mult, la o latime. Un pas costa ~0,15 s (masurat pe primaria-iasi.ro: rotirea
+ * plus asezarea cardurilor); caruselul primariei are 20 de carduri in banda (10 + 10 copii), deci
+ * 30 de pasi acopera o tura completa. Ne oprim oricum cand caruselul revine la o pozitie vazuta.
+ */
+export const HIDDEN_BUDGET_MS = 15_000;
+export const MAX_HIDDEN_STEPS = 30;
 /** Spatiul lasat in jurul elementelor in captura si inaltimea maxima a capturii (px). */
 const CROP_MARGIN = 24;
 const CROP_MAX_HEIGHT = 700;
@@ -186,6 +202,21 @@ export async function auditLayout(
         screenshots: maxScreenshots - issues.filter((i) => i.image).length,
       });
       issues = [...issues.filter((i) => !rotations.dropped.has(i)), ...rotations.found];
+      // Capturile lipsa (elementul nu se vedea): caruselul rotit pana cand elementul apare
+      const waiting = kept.filter(
+        (k) =>
+          !k.result.image &&
+          k.result.details.captureSkipped === 'not-visible' &&
+          !rotations.dropped.has(k.result),
+      );
+      const hidden = await captureHidden(
+        page,
+        waiting,
+        resize,
+        maxScreenshots - issues.filter((i) => i.image).length,
+        rotations.rotated,
+      );
+      issues = issues.filter((i) => !hidden.has(i));
     }
     return {
       widths: snapshots.map((s) => s.width),
@@ -345,6 +376,18 @@ async function readPageInfo(
 }
 
 /**
+ * Un semnal pastrat dupa re-verificare: masurarea lui, rezultatul de salvat, daca a fost confirmat
+ * pe ecran si descrierea elementelor (selectorul, textul si contextul fiecaruia, pentru cautarile
+ * de rezerva de mai tarziu, ex. rotirea tintita).
+ */
+interface Kept {
+  finding: LayoutFinding;
+  result: LayoutIssueResult;
+  verified: boolean;
+  described: Map<number, Described>;
+}
+
+/**
  * Descrie elementele fiecarui semnal si face capturile. Selectorii si textul nu depind de
  * latime (ii citim o data); pozitiile da, deci pentru fiecare captura fereastra revine la
  * latimea problemei. Elementele fixe (meniuri lipite, bannere) sunt ascunse in capturi.
@@ -356,7 +399,7 @@ async function describeAndCapture(
   resize: Resize,
   maxScreenshots: number,
   deadline: number,
-): Promise<Array<{ finding: LayoutFinding; result: LayoutIssueResult; verified: boolean }>> {
+): Promise<Kept[]> {
   const allIds = [...new Set(findings.flatMap((f) => f.ids))];
   const described = new Map<number, Described>();
   if (allIds.length > 0) {
@@ -446,7 +489,12 @@ async function describeAndCapture(
   }
   if (blank) await (blank as Page).close().catch(() => {});
   return results
-    .map((result, index) => ({ finding: findings[index]!, result, verified: verified.has(index) }))
+    .map((result, index) => ({
+      finding: findings[index]!,
+      result,
+      verified: verified.has(index),
+      described,
+    }))
     .filter((_, index) => !falsePositives.has(index));
 }
 
@@ -479,8 +527,10 @@ interface RotationContext {
 async function auditRotations(
   page: Page,
   ctx: RotationContext,
-): Promise<{ found: LayoutIssueResult[]; dropped: Set<LayoutIssueResult> }> {
+): Promise<{ found: LayoutIssueResult[]; dropped: Set<LayoutIssueResult>; rotated: number }> {
   const deadline = Date.now() + ROTATION_BUDGET_MS;
+  // De cate ori am rotit caruselele (rotirea tintita continua numaratoarea)
+  let rotated = 0;
   const outOfTime = () => Date.now() > deadline;
   const keyOf = (f: LayoutFinding) => `${f.kind}|${[...f.ids].sort((a, b) => a - b).join(',')}`;
   const reportedKeys = new Set(ctx.reported.map((r) => keyOf(r.finding)));
@@ -496,13 +546,16 @@ async function auditRotations(
   const found: LayoutIssueResult[] = [];
   // Semnalele de baza fara captura, pentru ca elementul nu se vedea (ex. un card al caruselului
   // aflat atunci in afara lui): le re-verificam cand rotirea il aduce pe ecran
-  let waiting = ctx.reported.filter((r) => !r.result.image && r.result.details.captureSkipped);
+  let waiting = ctx.reported.filter(
+    (r) => !r.result.image && r.result.details.captureSkipped === 'not-visible',
+  );
   const dropped = new Set<LayoutIssueResult>();
 
   for (let step = 1; step <= MAX_ROTATIONS && !outOfTime(); step++) {
     await page.evaluate(TIMERS_BEGIN_SCRIPT);
     const ran = (await page.evaluate(ADVANCE_SCRIPT)) as number;
     if (ran === 0) break;
+    rotated++;
     await page.evaluate(`(${SETTLE_SCRIPT})(false)`);
 
     const snapshots: LayoutSnapshot[] = [];
@@ -551,6 +604,7 @@ async function auditRotations(
           w.result.details = {
             ...details,
             ...(now.result.details.edgeX !== undefined ? { edgeX: now.result.details.edgeX } : {}),
+            capturedAfterRotation: rotated,
           };
           screenshots--;
           done.add(w.finding);
@@ -585,7 +639,129 @@ async function auditRotations(
       found.push(result);
     }
   }
-  return { found, dropped };
+  return { found, dropped, rotated };
+}
+
+/**
+ * Rotirea tintita, pentru capturile lipsa. Un semnal confirmat, dar fara captura pentru ca
+ * elementul nu se vedea (`captureSkipped: 'not-visible'`), e de obicei pe un card de carusel aflat
+ * in afara lui la latimea problemei. Exemplu masurat pe primaria-iasi.ro: dupa ingustarea ferestrei
+ * (1400 -> 320 px), caruselul Owl isi reface banda si sare la alt card; inapoi la 640 px, cardul cu
+ * problema ramane in stanga, in afara ecranului.
+ *
+ * Pentru fiecare latime a capturilor lipsa: fereastra la acea latime, apoi caruselul rotit card cu
+ * card (ADVANCE_SCRIPT, aceeasi rotire ca in `auditRotations`) si, dupa fiecare pas, doar
+ * verificarea rapida "se vede acum elementul?" (SHOWN_SCRIPT), fara masuratorile intregii pagini.
+ * Cand se vede: aceeasi re-verificare pe ecran ca la inceput (`verifyInView`), apoi captura; daca pe
+ * ecran e in regula, semnalul dispare (ca la re-verificarea obisnuita). Captura e marcata cu
+ * numarul de rotiri (`capturedAfterRotation`), ca omul sa stie ca trebuie sa astepte caruselul.
+ *
+ * Ne oprim cand toate semnalele de la acea latime au captura, cand nu e nimic de rotit, cand
+ * elementele revin la o pozitie deja vazuta (tura completa), dupa MAX_HIDDEN_STEPS pasi sau la
+ * limita HIDDEN_BUDGET_MS. Cost zero pe paginile fara astfel de semnale. `rotated` = de cate ori
+ * au fost deja rotite caruselele (de `auditRotations`): numaratoarea continua de acolo.
+ * Intoarce semnalele care, aduse pe ecran, s-au dovedit in regula (de scos din raport).
+ */
+async function captureHidden(
+  page: Page,
+  waiting: Kept[],
+  resize: Resize,
+  screenshots: number,
+  rotated: number,
+): Promise<Set<LayoutIssueResult>> {
+  const dropped = new Set<LayoutIssueResult>();
+  // Fara capturi ramase: motivul e limita, nu elementul
+  const markLimit = () => {
+    for (const w of waiting) {
+      if (!w.result.image && !dropped.has(w.result)) {
+        w.result.details = { ...w.result.details, captureSkipped: 'limit' };
+      }
+    }
+  };
+  if (waiting.length === 0) return dropped;
+  if (screenshots <= 0) {
+    markLimit();
+    return dropped;
+  }
+  const deadline = Date.now() + HIDDEN_BUDGET_MS;
+  const outOfTime = () => Date.now() > deadline;
+  const byWidth = new Map<number, Kept[]>();
+  for (const w of waiting) {
+    if (w.finding.captureWidth === null) continue;
+    const list = byWidth.get(w.finding.captureWidth) ?? [];
+    list.push(w);
+    byWidth.set(w.finding.captureWidth, list);
+  }
+  let blank: Page | null = null;
+  const blankPage = async () => (blank ??= await page.context().newPage());
+
+  for (const [width, items] of byWidth) {
+    if (outOfTime() || screenshots <= 0) break;
+    let left = items;
+    try {
+      await resize(width);
+      await page.evaluate(HIDE_OVERLAYS_SCRIPT);
+      const positions = new Set<string>();
+      for (let step = 0; step <= MAX_HIDDEN_STEPS && left.length > 0; step++) {
+        if (outOfTime() || screenshots <= 0) break;
+        // Pasul 0: poate elementul se vede deja (ex. dupa rotirile din `auditRotations`)
+        if (step > 0) {
+          await page.evaluate(TIMERS_BEGIN_SCRIPT);
+          const ran = (await page.evaluate(ADVANCE_SCRIPT)) as number;
+          if (ran === 0) break;
+          rotated++;
+          await page.evaluate(`(${SETTLE_SCRIPT})(false)`);
+        }
+        const groups = left.map((w) => {
+          const ids = w.finding.ids.filter((id) => w.described.has(id));
+          return { ids, fallbacks: fallbacksFor(ids, w.described) };
+        });
+        const { shown, position } = (await page.evaluate(
+          `(${SHOWN_SCRIPT})(${JSON.stringify(groups)})`,
+        )) as { shown: boolean[]; position: string };
+        // Aceeasi pozitie ca la un pas anterior: tura completa (sau rotirea nu le misca)
+        if (positions.has(position)) break;
+        positions.add(position);
+
+        const done = new Set<Kept>();
+        for (const [i, w] of left.entries()) {
+          if (!shown[i] || outOfTime() || screenshots <= 0) continue;
+          // O verificare sau o captura nereusita nu strica restul
+          try {
+            const outcome = await verifyInView(
+              page,
+              w.finding,
+              w.result,
+              w.described,
+              width,
+              true,
+              blankPage,
+            );
+            if (outcome === 'false-positive') {
+              dropped.add(w.result);
+              done.add(w);
+            } else if (outcome === 'captured') {
+              const { captureSkipped: _skipped, ...details } = w.result.details;
+              w.result.details =
+                rotated > 0 ? { ...details, capturedAfterRotation: rotated } : details;
+              screenshots--;
+              done.add(w);
+            }
+          } catch {
+            // semnalul ramane, fara imagine
+          }
+        }
+        left = left.filter((w) => !done.has(w));
+      }
+    } catch {
+      // latimea nu s-a putut pregati: trecem la urmatoarea
+    } finally {
+      await page.evaluate(RESTORE_SCRIPT).catch(() => {});
+    }
+  }
+  if (blank) await (blank as Page).close().catch(() => {});
+  if (screenshots <= 0) markLimit();
+  return dropped;
 }
 
 /**
@@ -636,7 +812,8 @@ function fallbacksFor(ids: number[], described: Map<number, Described>): Fallbac
  *                       suprapunere, unul dintre elemente nu se vede in zona comuna (verificarea
  *                       vizuala, `visual-check.ts`: ex. un card opac din fata il acopera);
  *   - 'captured':       defectul ramane si are captura;
- *   - 'kept':           defectul ramane pe ecran, fara captura (limita de capturi);
+ *   - 'kept':           defectul ramane pe ecran, fara captura (limita de capturi: motivul
+ *                       `captureSkipped: 'limit'`, sau captura nereusita);
  *   - 'not-shown':      elementul nu se vedea pe ecran: semnalul ramane cum a fost gasit, fara
  *                       re-verificare si fara captura.
  */
@@ -675,7 +852,11 @@ async function verifyInView(
       if (visible === false) return 'false-positive';
     }
   }
-  if (!capture) return 'kept';
+  if (!capture) {
+    // Defectul e confirmat pe ecran, dar am atins limita capturilor pe pagina
+    result.details = { ...result.details, captureSkipped: 'limit' };
+    return 'kept';
+  }
   return (await captureFinding(page, f, result, described, width)) ? 'captured' : 'kept';
 }
 

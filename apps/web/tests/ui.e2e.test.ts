@@ -1085,8 +1085,30 @@ describe('verificarea aspectului paginii', () => {
       })
       .waitFor();
     await group.getByText('Iese cu 14 px.').waitFor();
+    // Captura facuta dupa rotirea tintita a caruselului: nota spune de cate ori l-am rotit
+    await group.getByText('Am rotit caruselul de 7 ori', { exact: false }).waitFor();
     // Elementul e descris o singura data
     expect(await group.locator('.layout-issue__elements > li').count()).toBe(1);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it('un semnal fara captura din cauza limitei de capturi spune acest motiv', async () => {
+    const limited = {
+      ...LAYOUT,
+      issues: LAYOUT.issues.map((i) =>
+        i.id === '77777777-7777-4777-8777-777777777777'
+          ? { ...i, details: { ...i.details, captureSkipped: 'limit' as const } }
+          : i,
+      ),
+    };
+    await mockApi(page, { scanSequence: [makeLayoutScan()], layout: limited });
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    const issue = page.locator('details.layout-issue', { hasText: 'aproximativ la lățimi' });
+    await issue.locator('summary').click();
+    await issue
+      .getByText('am ajuns la numărul maxim de capturi pe pagină', { exact: false })
+      .waitFor();
+    expect(await issue.getByText('Nu am putut face o captură', { exact: false }).count()).toBe(0);
     expect(await axeViolations()).toEqual([]);
   });
 

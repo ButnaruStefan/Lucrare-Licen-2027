@@ -68,10 +68,17 @@ export const layoutDetailsSchema = z.object({
    */
   approximate: z.boolean().optional(),
   /**
-   * Captura nu s-a putut face: la momentul fotografierii, elementul nu se vedea in pagina (ex. un
-   * carusel care se roteste singur trecuse la alte carduri). Semnalul ramane valid.
+   * De ce nu exista captura (semnalul ramane valid):
+   *   - not-visible: la latimea problemei, elementul nu se vedea in pagina (ex. un card al unui
+   *                  carusel, aflat in afara lui), nici dupa ce am rotit caruselele card cu card;
+   *   - limit:       am atins numarul maxim de capturi pe pagina.
    */
-  captureSkipped: z.literal('not-visible').optional(),
+  captureSkipped: z.enum(['not-visible', 'limit']).optional(),
+  /**
+   * Captura a fost facuta dupa ce am rotit caruselul de atatea ori (rotirea tintita): la
+   * latimea problemei, elementul era pe un card aflat atunci in afara caruselului.
+   */
+  capturedAfterRotation: z.number().int().positive().optional(),
   /**
    * Semnalul apare doar dupa ce un carusel care se roteste singur trece la alte carduri: de cate
    * ori s-a rotit de la incarcarea paginii (lipseste = apare la pozitia de inceput).

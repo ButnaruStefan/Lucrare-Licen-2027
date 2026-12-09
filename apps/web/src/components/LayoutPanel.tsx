@@ -231,11 +231,30 @@ function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
           )}
           <IssueFacts issue={issue} />
           {issue.image && <IssueImage issue={issue} />}
-          {!issue.image && issue.details.captureSkipped && (
+          {issue.image && issue.details.capturedAfterRotation !== undefined && (
+            <p className="notice notice--info layout-issue__rotation">
+              La lățimea problemei, elementul era pe un card al unui carusel aflat atunci în afara
+              lui. Am rotit caruselul{' '}
+              {issue.details.capturedAfterRotation === 1
+                ? 'o dată'
+                : `de ${issue.details.capturedAfterRotation} ori`}{' '}
+              până a ajuns pe ecran și abia apoi am făcut captura. În browser, așteaptă să ajungă
+              caruselul la cardul din captură.
+            </p>
+          )}
+          {!issue.image && issue.details.captureSkipped === 'limit' && (
             <p className="muted layout-issue__no-image">
-              Nu am putut face o captură: când am fotografiat pagina, elementul nu se mai vedea pe
-              ecran (de exemplu, un carusel care se rotește singur trecuse la alte carduri).
-              Verifică în modul responsive al browserului, la lățimea indicată.
+              Nu am făcut o captură pentru acest semnal: am ajuns la numărul maxim de capturi pe
+              pagină. Defectul a fost confirmat pe ecran; verifică-l în modul responsive al
+              browserului, la lățimea indicată.
+            </p>
+          )}
+          {!issue.image && issue.details.captureSkipped === 'not-visible' && (
+            <p className="muted layout-issue__no-image">
+              Nu am putut face o captură: la lățimea problemei, elementul nu se vedea pe ecran (de
+              exemplu, un card al unui carusel aflat în afara lui), nici după ce am rotit caruselele
+              paginii card cu card. Verifică în modul responsive al browserului, la lățimea
+              indicată.
             </p>
           )}
           {many && !issue.image && !issue.details.captureSkipped && (
