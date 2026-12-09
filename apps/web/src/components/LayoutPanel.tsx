@@ -304,6 +304,10 @@ function IssueFacts({ issue }: { issue: LayoutIssue }) {
     facts.push(
       `Pagina are ${details.pageWidth} px lățime, cu ${details.overflowPx} px mai mult decât ecranul.`,
     );
+  } else if (details.fullyHidden) {
+    facts.push(
+      'Elementul e ascuns în întregime de containerul lui: nu se vede deloc pe ecran. În captură, chenarul roșu arată doar locul unde ar trebui să fie.',
+    );
   } else if (details.overflowPx) {
     facts.push(`Iese cu ${details.overflowPx} px.`);
   }

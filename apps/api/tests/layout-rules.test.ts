@@ -216,6 +216,22 @@ describe('iese din container', () => {
     ]);
   });
 
+  it('textul ascuns in intregime de container e marcat (fullyHidden), cel taiat partial nu', () => {
+    const findings = findContainerProtrusions([
+      snap(1400, [
+        el(1, [[100, 10, 80, 20]], { clip: nav }),
+        el(2, [[100, 10, 80, 20]], { clip: nav }),
+      ]),
+      snap(1340, [
+        el(1, [[100, -30, 80, 20]], { clip: nav }), // complet deasupra containerului
+        el(2, [[100, 30, 80, 20]], { clip: nav }), // taiat partial jos
+      ]),
+    ]);
+    expect(findings).toHaveLength(2);
+    expect(findings.find((f) => f.ids[0] === 1)!.details.fullyHidden).toBe(true);
+    expect(findings.find((f) => f.ids[0] === 2)!.details.fullyHidden).toBeUndefined();
+  });
+
   it('un slide complet in afara pe orizontala si textul taiat voit cu "..." nu sunt raportate', () => {
     const findings = findContainerProtrusions([
       snap(1400, [

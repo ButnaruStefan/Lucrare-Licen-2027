@@ -530,7 +530,11 @@ export function findContainerProtrusions(snapshots: LayoutSnapshot[]): LayoutFin
         widthMax: widths[run.from]!,
         ids: [id],
         captureWidth: middle(widths, run.from, run.to),
-        details: { overflowPx: Math.round(overflowBeyond(e.rects, e.clip!.box)) },
+        details: {
+          overflowPx: Math.round(overflowBeyond(e.rects, e.clip!.box)),
+          // nicio parte din text nu mai e in container: pe ecran nu se vede deloc
+          ...(e.rects.some((r) => intersect(r, e.clip!.box)) ? {} : { fullyHidden: true }),
+        },
       });
     }
   }

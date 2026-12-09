@@ -1112,6 +1112,24 @@ describe('verificarea aspectului paginii', () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it('textul ascuns in intregime de container are un mesaj propriu, nu "Iese cu N px"', async () => {
+    const hidden = {
+      ...LAYOUT,
+      issues: LAYOUT.issues.map((i) =>
+        i.id === '77777777-7777-4777-8777-777777777777'
+          ? { ...i, details: { overflowPx: 14, fullyHidden: true } }
+          : i,
+      ),
+    };
+    await mockApi(page, { scanSequence: [makeLayoutScan()], layout: hidden });
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    const issue = page.locator('details.layout-issue', { hasText: 'Iași Today' });
+    await issue.locator('summary').click();
+    await issue.getByText('ascuns în întregime de containerul lui', { exact: false }).waitFor();
+    expect(await issue.getByText('Iese cu 14 px', { exact: false }).count()).toBe(0);
+    expect(await axeViolations()).toEqual([]);
+  });
+
   it('cu ambele verificari, un selector mare arata cate o sectiune; detaliile tehnice sunt la final', async () => {
     const both = makeScan({
       config: { ...makeScan().config, checks: { accessibility: true, layout: true } },

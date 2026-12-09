@@ -68,6 +68,12 @@ export const layoutDetailsSchema = z.object({
    */
   approximate: z.boolean().optional(),
   /**
+   * Iese din container: elementul e ascuns in intregime de containerul care il taie (ex. o
+   * eticheta mutata deasupra cardului), deci pe ecran nu se vede deloc; in captura, chenarul
+   * arata doar locul unde ar trebui sa fie.
+   */
+  fullyHidden: z.boolean().optional(),
+  /**
    * De ce nu exista captura (semnalul ramane valid):
    *   - not-visible: la latimea problemei, elementul nu se vedea in pagina (ex. un card al unui
    *                  carusel, aflat in afara lui), nici dupa ce am rotit caruselele card cu card;
