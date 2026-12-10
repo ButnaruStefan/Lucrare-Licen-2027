@@ -755,6 +755,25 @@ describe('auditul pe mai multe pagini', () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it('clicul pe sageata de la capatul randului deschide pagina (si dupa hover)', async () => {
+    const audit = completedAudit();
+    const first = audit.pages[0]!;
+    await mockApi(page, {
+      audit,
+      scanSequence: [makeScan({ id: first.scanId, auditId: AUDIT_ID, pageUrl: first.pageUrl })],
+    });
+    await page.goto(`${baseUrl}/audituri/${AUDIT_ID}`);
+    const arrow = page.locator('.page-row__chevron').first();
+    await arrow.scrollIntoViewIfNeeded();
+    const box = (await arrow.boundingBox())!;
+    // Mouse-ul sta intai pe sageata (hover o deplaseaza), apoi apasa
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(300);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.waitForURL(`**/scanari/${first.scanId}`);
+  });
+
   const proposed = DISCOVERED_PAGES.filter((p) => p.proposed);
 
   it('pornirea unui audit duce la pagina auditului', async () => {
@@ -1209,6 +1228,37 @@ describe('verificarea aspectului paginii', () => {
       .getByText('am ajuns la numărul maxim de capturi pe pagină', { exact: false })
       .waitFor();
     expect(await issue.getByText('Nu am putut face o captură', { exact: false }).count()).toBe(0);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it('un semnal la care nu s-a mai ajuns (timp) si unul fara motiv spun de ce nu au captura', async () => {
+    const withDetails = (details: Record<string, unknown>) => ({
+      ...LAYOUT,
+      issues: LAYOUT.issues.map((i) =>
+        i.id === '77777777-7777-4777-8777-777777777777'
+          ? { ...i, details: { ...details, overflowPx: 14, approximate: true } }
+          : i,
+      ),
+    });
+    await mockApi(page, {
+      scanSequence: [makeLayoutScan()],
+      layout: withDetails({ captureSkipped: 'time' }),
+    });
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    let issue = page.locator('details.layout-issue', { hasText: 'aproximativ la lățimi' });
+    await issue.locator(':scope > summary').click();
+    await issue
+      .getByText('Nu am apucat să verific acest semnal pe ecran', { exact: false })
+      .waitFor();
+    await issue.getByText('Poate fi și un semnal fals', { exact: false }).waitFor();
+    expect(await axeViolations()).toEqual([]);
+
+    // Un semnal fara captura si fara motiv (ex. o scanare mai veche): tot un mesaj
+    await mockApi(page, { scanSequence: [makeLayoutScan()], layout: withDetails({}) });
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    issue = page.locator('details.layout-issue', { hasText: 'aproximativ la lățimi' });
+    await issue.locator(':scope > summary').click();
+    await issue.getByText('Nu avem o captură.', { exact: false }).waitFor();
     expect(await axeViolations()).toEqual([]);
   });
 

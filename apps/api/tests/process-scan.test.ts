@@ -82,5 +82,8 @@ describe('processScan cu un browser blocat', () => {
 
   it('limita implicita lasa timp pentru incarcare si analiza (90 s pentru 30 s de incarcare)', () => {
     expect(defaultScanTimeLimitMs(30_000)).toBe(90_000);
+    // Cu verificarea aspectului: masuratori 45 s, re-verificarea pe ecran 30 s, rotiri 25 s,
+    // rotirea tintita 15 s, plus 10 s rezerva
+    expect(defaultScanTimeLimitMs(30_000, true)).toBe(90_000 + 125_000);
   });
 });

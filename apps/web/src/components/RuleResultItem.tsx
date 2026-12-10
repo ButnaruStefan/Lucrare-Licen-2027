@@ -34,7 +34,7 @@ import { elementFixes, HowToFix, HowToVerify } from './RemediationPanel';
 import { TraceabilityExplorer, traceSummary } from './TraceabilityExplorer';
 
 function selectorText(cssSelector: unknown): string {
-  return Array.isArray(cssSelector) ? cssSelector.join(' → ') : JSON.stringify(cssSelector);
+  return Array.isArray(cssSelector) ? cssSelector.join(' › ') : JSON.stringify(cssSelector);
 }
 
 /** Aceeasi regula, in alta categorie a aceleiasi scanari (cu alte elemente). */

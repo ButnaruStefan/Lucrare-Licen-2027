@@ -29,7 +29,9 @@ export type IconName =
   | 'steps' // pasii unei verificari
   | 'heading' // titlurile paginii
   | 'pen' // rezultatul completat de om
-  | 'image'; // captura
+  | 'image' // captura
+  | 'arrow' // mergi mai departe (butoane, legaturi)
+  | 'chevron'; // deschide (randurile din liste)
 
 const PATHS: Record<IconName, string[]> = {
   alert: ['M12 3 2.5 20h19L12 3Z', 'M12 10v4.5', 'M12 17.5h.01'],
@@ -94,6 +96,8 @@ const PATHS: Record<IconName, string[]> = {
   steps: ['M9.5 6H20', 'M9.5 12H20', 'M9.5 18H20', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
   heading: ['M6 4v16', 'M18 4v16', 'M6 12h12'],
   pen: ['M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z', 'm13.5 6.5 4 4'],
+  arrow: ['M5 12h14', 'm13 6 6 6-6 6'],
+  chevron: ['m9.5 6 6 6-6 6'],
   image: [
     'M5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13A1.5 1.5 0 0 1 5.5 4Z',
     'M9 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',

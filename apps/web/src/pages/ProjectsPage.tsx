@@ -15,6 +15,7 @@ import { Link, useNavigate } from 'react-router';
 import { ApiRequestError } from '../api/client';
 import { useCreateProject, useProjects } from '../api/queries';
 import { EmptyState, ErrorMessage, Loading } from '../components/Feedback';
+import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { TextField } from '../components/TextField';
 import type { Project } from '@ro-a11y/shared';
@@ -115,8 +116,8 @@ function ProjectList({ projects }: { projects: Project[] }) {
               </div>
               {isLocal(project.baseUrl) && <span className="tag">site de test</span>}
               <span className="project-row__date">Adăugat {formatDate(project.createdAt)}</span>
-              <span className="project-row__chevron" aria-hidden="true">
-                →
+              <span className="row-go project-row__chevron" aria-hidden="true">
+                <Icon name="chevron" />
               </span>
             </li>
           ))}

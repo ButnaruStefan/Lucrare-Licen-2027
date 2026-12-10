@@ -33,6 +33,7 @@ import { useAudit, useAuditResults, useProject } from '../api/queries';
 import { AuditResultsView } from '../components/AuditResultsView';
 import { AuditStatusBadge, ScanStatusBadge } from '../components/Badges';
 import { ErrorMessage, Loading } from '../components/Feedback';
+import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { PageSelectionForm } from '../components/PageSelectionForm';
 import {
@@ -354,8 +355,8 @@ function PageRow({
           <ScanStatusBadge status={page.status} />
         )}
       </div>
-      <span className="page-row__chevron" aria-hidden="true">
-        →
+      <span className="row-go page-row__chevron" aria-hidden="true">
+        <Icon name="chevron" />
       </span>
     </li>
   );

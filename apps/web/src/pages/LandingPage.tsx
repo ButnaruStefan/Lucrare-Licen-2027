@@ -23,6 +23,7 @@ import {
   remediationFor,
   wcagCriterion,
 } from '@ro-a11y/catalog';
+import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 
 /** Exemplul de lant de trasabilitate: regula axe "image-alt" (imagini fara text alternativ). */
@@ -68,7 +69,10 @@ function Hero() {
           </p>
           <div className="hero__actions">
             <Link className="cta cta--primary" to="/proiecte">
-              Mergi la proiecte <span aria-hidden="true">→</span>
+              Mergi la proiecte
+              <span className="cta__arrow" aria-hidden="true">
+                <Icon name="arrow" />
+              </span>
             </Link>
             <Link className="cta cta--ghost" to="/despre">
               Ce nu poate face platforma
@@ -255,7 +259,8 @@ function Honesty() {
             „verificare manuală”, niciodată despre „conform” sau „încalcă legea”.
           </p>
           <Link className="text-link" to="/despre">
-            Citește ce face și ce nu face platforma <span aria-hidden="true">→</span>
+            Citește ce face și ce nu face platforma
+            <Icon name="arrow" className="text-link__icon" />
           </Link>
         </div>
       </div>
@@ -271,7 +276,10 @@ function FinalCall() {
           Începe cu primul site.
         </h2>
         <Link className="cta cta--primary" to="/proiecte">
-          Mergi la proiecte <span aria-hidden="true">→</span>
+          Mergi la proiecte
+          <span className="cta__arrow" aria-hidden="true">
+            <Icon name="arrow" />
+          </span>
         </Link>
       </div>
     </section>

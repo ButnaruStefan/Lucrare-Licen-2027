@@ -20,7 +20,12 @@ import type { Browser } from 'playwright';
 import type { Database } from '../db/prisma';
 import type { Logger } from '../lib/logger';
 import { checkUrl, createRequestGuard, type UrlGuardOptions } from '../safety/url-guard';
-import { HIDDEN_BUDGET_MS, LAYOUT_BUDGET_MS, ROTATION_BUDGET_MS } from '../scanner/layout-audit';
+import {
+  HIDDEN_BUDGET_MS,
+  LAYOUT_BUDGET_MS,
+  REVEAL_BUDGET_MS,
+  ROTATION_BUDGET_MS,
+} from '../scanner/layout-audit';
 import { normalizeAxeResults } from '../scanner/normalize';
 import { scanPage } from '../scanner/page-scan';
 import { completeScan, failScan, type ClaimedScan } from './queue';
@@ -42,14 +47,17 @@ export interface ProcessScanResult {
 
 /**
  * Limita totala de timp a scanarii. Verificarea aspectului are limita ei (LAYOUT_BUDGET_MS)
- * pentru masuratori, plus timp pentru capturi, pentru pozitiile urmatoare ale caruselelor
+ * pentru masuratori, plus timp pentru re-verificarea pe ecran si capturi (REVEAL_BUDGET_MS), pentru
+ * pozitiile urmatoare ale caruselelor
  * (ROTATION_BUDGET_MS) si pentru rotirea tintita a capturilor lipsa (HIDDEN_BUDGET_MS).
  */
 export function defaultScanTimeLimitMs(pageTimeoutMs: number, layout = false): number {
   return (
     pageTimeoutMs * 2 +
     30_000 +
-    (layout ? LAYOUT_BUDGET_MS + ROTATION_BUDGET_MS + HIDDEN_BUDGET_MS + 30_000 : 0)
+    (layout
+      ? LAYOUT_BUDGET_MS + REVEAL_BUDGET_MS + ROTATION_BUDGET_MS + HIDDEN_BUDGET_MS + 10_000
+      : 0)
   );
 }
 

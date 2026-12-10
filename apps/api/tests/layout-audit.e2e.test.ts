@@ -136,6 +136,16 @@ describe('verificarea aspectului', () => {
     expect(kinds(result).filter((k) => k === 'derulare-orizontala')).toHaveLength(1);
   }, 60_000);
 
+  it('fara timp pentru re-verificarea pe ecran, semnalul ramane fara captura, cu motivul "time"', async () => {
+    await page.setContent(`<!doctype html><html lang="ro"><head>${HEAD}</head><body>
+      <div id="lat" style="width: 1200px; height: 100px; background: #ccd">Tabel cu lățime fixă</div>
+      </body></html>`);
+    const result = await auditLayout(page, { revealBudgetMs: -1 });
+    const scroll = result.issues.find((i) => i.kind === 'derulare-orizontala')!;
+    expect(scroll.image).toBeNull();
+    expect(scroll.details.captureSkipped).toBe('time');
+  }, 60_000);
+
   it('cu derularea ascunsa (overflow-x: hidden), textul e taiat la marginea paginii', async () => {
     const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
       <style>body { overflow-x: hidden; }</style></head><body>

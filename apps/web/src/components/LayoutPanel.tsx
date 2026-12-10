@@ -351,10 +351,18 @@ function LayoutIssueItem({ group }: { group: LayoutIssueGroup }) {
                 lățimea indicată.
               </p>
             )}
-            {many && !issue.image && !issue.details.captureSkipped && (
+            {!issue.image && issue.details.captureSkipped === 'time' && (
+              <p className="notice notice--info layout-issue__no-image">
+                Nu am apucat să verific acest semnal pe ecran și să-l fotografiez: s-a terminat
+                timpul alocat verificării (pagina are multe semnale sau a fost lentă). Poate fi și
+                un semnal fals; verifică-l în modul responsive al browserului, la lățimea indicată.
+              </p>
+            )}
+            {!issue.image && !issue.details.captureSkipped && issue.elements.length > 0 && (
               <p className="muted layout-issue__no-image">
-                Pentru acest interval nu avem o captură. Verifică în modul responsive al
-                browserului, la lățimea indicată, sau alege un interval care are captură.
+                {many ? 'Pentru acest interval nu avem o captură' : 'Nu avem o captură'}. Verifică
+                în modul responsive al browserului, la lățimea indicată
+                {many ? ', sau alege un interval care are captură' : ''}.
               </p>
             )}
           </div>

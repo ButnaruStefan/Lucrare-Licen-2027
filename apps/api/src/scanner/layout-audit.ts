@@ -74,10 +74,11 @@ export const LAYOUT_BUDGET_MS = 45_000;
 export const MAX_LAYOUT_SCREENSHOTS = 20;
 /**
  * Cat poate dura, cel mult, re-verificarea "la vedere" a semnalelor (si capturile), dupa
- * masuratori (alegere proprie: ~0,5 s pe semnal, deci zeci de semnale; limita scanarii creste
- * oricum cu 75 s cand se verifica aspectul). Semnalele ramase neverificate raman cum au fost gasite.
+ * masuratori (alegere proprie). Fiecare latime costa cateva secunde (redimensionarea si asezarea
+ * paginii): pe cvisor.ro/about, 20 s ajungeau pentru 5 din 6 latimi, deci limita e 30 s. Semnalele
+ * ramase neverificate raman cum au fost gasite, cu motivul `captureSkipped: 'time'`.
  */
-export const REVEAL_BUDGET_MS = 20_000;
+export const REVEAL_BUDGET_MS = 30_000;
 /**
  * Rotirea caruselelor (alegere proprie): cat poate dura, cel mult, verificarea pozitiilor
  * urmatoare ale caruselelor (masuratori, re-verificare, capturi) si cate rotiri facem, cel mult
@@ -124,6 +125,8 @@ export interface LayoutAuditResult {
 export interface LayoutAuditOptions {
   budgetMs?: number;
   maxScreenshots?: number;
+  /** Limita re-verificarii pe ecran si a capturilor (implicit REVEAL_BUDGET_MS). */
+  revealBudgetMs?: number;
 }
 
 interface Described extends LayoutElement {
@@ -187,7 +190,7 @@ export async function auditLayout(
       findings,
       resize,
       maxScreenshots,
-      Date.now() + REVEAL_BUDGET_MS,
+      Date.now() + (options.revealBudgetMs ?? REVEAL_BUDGET_MS),
     );
     let issues = kept.map((k) => k.result);
     // Caruselele: pozitiile urmatoare (doar daca verificarea de baza s-a facut complet)
@@ -450,6 +453,8 @@ async function describeAndCapture(
   }
 
   const falsePositives = new Set<number>();
+  // Semnalele la care am ajuns (verificate, chiar daca fara succes); celelalte au ramas fara timp
+  const handled = new Set<number>();
   // Semnalele re-verificate pe ecran (si gasite tot cu defect)
   const verified = new Set<number>();
   let captured = 0;
@@ -464,6 +469,7 @@ async function describeAndCapture(
       for (const { f, index } of items) {
         if (Date.now() > deadline) break;
         // O verificare sau o captura nereusita nu strica restul
+        handled.add(index);
         try {
           const outcome = await verifyInView(
             page,
@@ -488,6 +494,13 @@ async function describeAndCapture(
     }
   }
   if (blank) await (blank as Page).close().catch(() => {});
+  // S-a terminat timpul inainte sa ajungem la ele: nici re-verificate pe ecran, nici fotografiate
+  for (const { index } of candidates) {
+    const result = results[index]!;
+    if (!handled.has(index) && !result.image && !result.details.captureSkipped) {
+      result.details = { ...result.details, captureSkipped: 'time' };
+    }
+  }
   return results
     .map((result, index) => ({
       finding: findings[index]!,

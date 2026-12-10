@@ -14,6 +14,7 @@
  */
 import { Fragment } from 'react';
 import { personalFix, type ElementFix, type Remediation } from '@ro-a11y/shared';
+import { Icon } from './Icon';
 
 /** Un element afectat, cum il primeste remedierea. */
 export interface FixTarget {
@@ -142,7 +143,8 @@ function PersonalExample({
             {otherColors.map((c) => (
               <li key={`${c.foreground}|${c.background}|${c.expected}`}>
                 <Swatch color={c.foreground} /> <code>{c.foreground}</code> pe{' '}
-                <code>{c.background}</code> ({c.ratio}:1) → <Swatch color={c.fixed} />{' '}
+                <code>{c.background}</code> ({c.ratio}:1){' '}
+                <Icon name="arrow" className="remediation__arrow" /> <Swatch color={c.fixed} />{' '}
                 <code>{c.fixed}</code> ({c.fixedRatio}:1, minimul cerut {c.expected}:1)
               </li>
             ))}
