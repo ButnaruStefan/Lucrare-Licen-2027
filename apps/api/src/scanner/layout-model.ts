@@ -649,6 +649,83 @@ export const SHOWN_SCRIPT = `(groups) => {
 }`;
 
 /**
+ * Ridica (`lift` = true) sau pune la loc taierea continutului unui element: el si toti stramosii
+ * lui care taie (overflow diferit de visible, inclusiv <html> si <body>) primesc temporar
+ * `overflow: visible`. Folosit de verificarea vizuala a continutului taiat (`visual-check.ts`):
+ * abia asa se poate fotografia partea taiata, ca sa vedem daca are ceva desenat in ea.
+ *
+ * Raspuns: true = taierea e ridicata si pagina nu s-a rearanjat; null = nu putem decide si nu
+ * a ramas nimic schimbat (elementul lipseste, un stramos taie altfel, cu clip-path sau contain,
+ * ori elementul sau un container s-a mutat cand am ridicat taierea: overflow: hidden poate
+ * schimba aranjarea, de ex. un container care isi cuprinde elementele plutitoare). La punerea
+ * la loc, atributul style al fiecarui stramos revine exact cum era.
+ */
+export const CLIP_LIFT_SCRIPT = `(id, fallback, lift) => {
+  ${ID_HELPERS}
+  ${RESOLVE_HELPERS}
+  const restore = () => {
+    for (const [n, style] of state.lifted || []) {
+      if (style === null) n.removeAttribute("style");
+      else n.setAttribute("style", style);
+    }
+    state.lifted = [];
+  };
+  restore();
+  if (!lift) return true;
+  const el = resolve(id, fallback);
+  if (!el) return null;
+  const parentOf = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+  const where = (n) => {
+    const r = n.getBoundingClientRect();
+    return [r.left + window.scrollX, r.top + window.scrollY, r.width, r.height];
+  };
+  const clipping = [];
+  // Elementul insusi poate fi containerul propriului text (ex. un titlu cu inaltime fixa)
+  for (let n = el; n; n = parentOf(n)) {
+    const s = getComputedStyle(n);
+    if (s.clipPath !== "none" || /paint|strict|content/.test(s.contain)) return null;
+    if (s.overflowX !== "visible" || s.overflowY !== "visible") clipping.push(n);
+  }
+  const watched = [el, ...clipping.filter((n) => n !== el)];
+  const before = watched.map(where);
+  state.lifted = clipping.map((n) => [n, n.getAttribute("style")]);
+  for (const n of clipping) n.style.setProperty("overflow", "visible", "important");
+  const after = watched.map(where);
+  const moved = before.some((b, i) => b.some((v, k) => Math.abs(v - after[i][k]) > 1));
+  if (moved) {
+    restore();
+    return null;
+  }
+  return true;
+}`;
+
+/**
+ * Pune (`color` = "#000" / "#fff") sau scoate (`color` = null) o culoare fortata pe textul unui
+ * element. Folosit de verificarea continutului taiat (`visual-check.ts`): cand ridicam taierea,
+ * partea taiata ajunge pe fundalul din afara containerului, care poate avea chiar culoarea
+ * textului (text alb pe un card inchis, iar in afara lui fundal alb). Cu negru si apoi cu alb,
+ * literele se deosebesc sigur de fundal macar o data. Culoarea nu schimba aranjarea paginii.
+ * La scoatere, atributul style revine exact cum era.
+ */
+export const INK_COLOR_SCRIPT = `(id, fallback, color) => {
+  ${ID_HELPERS}
+  ${RESOLVE_HELPERS}
+  if (state.ink) {
+    const [n, style] = state.ink;
+    if (style === null) n.removeAttribute("style");
+    else n.setAttribute("style", style);
+    state.ink = null;
+  }
+  if (!color) return true;
+  const el = resolve(id, fallback);
+  if (!el) return null;
+  state.ink = [el, el.getAttribute("style")];
+  el.style.setProperty("color", color, "important");
+  el.style.setProperty("-webkit-text-fill-color", color, "important");
+  return true;
+}`;
+
+/**
  * Ascunde (`hide` = true) sau readuce elementele date (cu rezervele lor, vezi RESOLVE_HELPERS),
  * prin `visibility: hidden`: elementul dispare din imagine, dar pagina nu se rearanjeaza (isi
  * pastreaza locul). Folosit de verificarea vizuala a suprapunerilor (`visual-check.ts`): o poza cu

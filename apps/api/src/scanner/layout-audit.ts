@@ -30,7 +30,7 @@ import { createHash } from 'node:crypto';
 import type { Page } from 'playwright';
 import type { Breakpoint, ElementBox, LayoutElement, LayoutIssue } from '@ro-a11y/shared';
 import { HIDE_OVERLAYS_SCRIPT, RESTORE_SCRIPT } from './capture';
-import { overlapVisible, type Fallback } from './visual-check';
+import { clippedContentVisible, overlapVisible, type Fallback } from './visual-check';
 import {
   ADVANCE_SCRIPT,
   DESCRIBE_SCRIPT,
@@ -53,6 +53,7 @@ import {
   stateAt,
   sweepWidths,
   transitionPairs,
+  viewportRect,
   MAX_WIDTH,
   MIN_WIDTH,
   type LayoutFinding,
@@ -821,9 +822,11 @@ function fallbacksFor(ids: number[], described: Map<number, Described>): Fallbac
 /**
  * Re-verificarea "la vedere" a unui semnal, la latimea curenta: aduce elementul pe ecran
  * (REVEAL_SCRIPT), il remasoara si, daca defectul ramane, il fotografiaza.
- *   - 'false-positive': pe ecran elementul e in regula (era un efect la derulare) sau, la o
- *                       suprapunere, unul dintre elemente nu se vede in zona comuna (verificarea
- *                       vizuala, `visual-check.ts`: ex. un card opac din fata il acopera);
+ *   - 'false-positive': pe ecran elementul e in regula (era un efect la derulare); la o
+ *                       suprapunere, unul dintre elemente nu se vede in zona comuna; la un
+ *                       continut taiat, partea taiata era goala (verificarea vizuala,
+ *                       `visual-check.ts`: ex. un card opac din fata acopera textul, sau doar
+ *                       spatiul liber de sub litere trece de marginea containerului);
  *   - 'captured':       defectul ramane si are captura;
  *   - 'kept':           defectul ramane pe ecran, fara captura (limita de capturi: motivul
  *                       `captureSkipped: 'limit'`, sau captura nereusita);
@@ -861,6 +864,20 @@ async function verifyInView(
         ids: [f.ids[0]!, f.ids[1]!],
         fallbacks: fallbacksFor([f.ids[0]!, f.ids[1]!], described) as [Fallback, Fallback],
         region,
+      });
+      if (visible === false) return 'false-positive';
+    }
+  }
+  // Continutul taiat: era ceva desenat in partea taiata?
+  if (f.kind === 'iese-din-container' || f.kind === 'taiat-la-marginea-paginii') {
+    const e = snap.elements.find((el) => el.id === f.ids[0]);
+    const clipBox = f.kind === 'iese-din-container' ? e?.clip?.box : viewportRect(snap);
+    if (e && clipBox) {
+      const visible = await clippedContentVisible(page, await blankPage(), {
+        id: f.ids[0]!,
+        fallback: fallbacksFor([f.ids[0]!], described)[0]!,
+        rects: e.rects,
+        clipBox,
       });
       if (visible === false) return 'false-positive';
     }

@@ -243,7 +243,7 @@ function scrollsAt(snap: Pick<LayoutSnapshot, 'rootClipsX' | 'scrollWidth' | 'vi
 }
 
 /** Fereastra, ca dreptunghi (inalta cat sa cuprinda toata pagina). */
-function viewportRect(snap: Pick<LayoutSnapshot, 'viewportWidth'>): Rect {
+export function viewportRect(snap: Pick<LayoutSnapshot, 'viewportWidth'>): Rect {
   return [0, -1e7, snap.viewportWidth, 2e7];
 }
 

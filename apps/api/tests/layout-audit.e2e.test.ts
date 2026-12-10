@@ -20,6 +20,10 @@
  *      Owl): rotirea tintita aduce cardul cu defectul pe ecran si abia atunci il fotografiaza;
  *  12. verificarea vizuala: un text acoperit de un card opac nu e o suprapunere; doua texte de
  *      aceeasi culoare unul peste altul sunt; doua texte apropiate care nu se ating nu sunt;
+ *      la continutul taiat: doar spatiul gol de sub litere taiat nu e defect, literele cu "coada"
+ *      taiate, textul alb taiat dintr-un card inchis (pe fundal alb) si linkul cazut sub meniu sunt; la marginea paginii, spatiile de la capatul
+ *      randului nu sunt, un cuvant taiat este; daca pagina se rearanjeaza cand ridicam taierea,
+ *      nu decidem; taierea e pusa la loc dupa verificare;
  *  13. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
  *      verificarea asteapta scriptul si gaseste capetele exacte ale intervalului (503-856 px),
  *      apoi pune la loc functiile paginii;
@@ -45,8 +49,14 @@ import {
   TIMERS_INSTALL_SCRIPT,
   TIMERS_RESTORE_SCRIPT,
 } from '../src/scanner/layout-model';
-import { MAX_WIDTH, MIN_WIDTH, type Rect } from '../src/scanner/layout-rules';
-import { overlapVisible } from '../src/scanner/visual-check';
+import {
+  MAX_WIDTH,
+  MIN_WIDTH,
+  viewportRect,
+  type LayoutSnapshot,
+  type Rect,
+} from '../src/scanner/layout-rules';
+import { clippedContentVisible, overlapVisible } from '../src/scanner/visual-check';
 import { processScan } from '../src/scans/process-scan';
 import { claimNextScan } from '../src/scans/queue';
 import { resetDatabase, testDb } from './helpers/test-db';
@@ -600,6 +610,113 @@ describe('verificarea vizuala a suprapunerilor (metoda VISER, adaptata)', () => 
     );
     // Casetele se ating la margine, dar literele sunt la ~8 px una de alta
     expect(await visible('#a', '#b', [20, 40, 80, 14])).toBe(false);
+  }, 30_000);
+});
+
+describe('verificarea vizuala a continutului taiat (metoda VERVE, adaptata)', () => {
+  const PAGE = (style: string, body: string) =>
+    `<!doctype html><html lang="ro"><head>${HEAD}<style>
+      .c { width: 400px; height: 36px; overflow: hidden; font: 40px/1 Arial, sans-serif; color: #000; }
+      ${style}
+    </style></head><body>${body}</body></html>`;
+
+  /** Masoara pagina si verifica elementul dat; la marginea paginii, caseta e latimea ferestrei. */
+  async function check(selector: string, edge = false) {
+    const snap = (await page.evaluate(`(${MEASURE_SCRIPT})(${MAX_ELEMENTS})`)) as LayoutSnapshot;
+    const id = (await page.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      return [...window.__w4aLayout.els].find(([, n]) => n === el)[0];
+    })()`)) as number;
+    const e = snap.elements.find((el) => el.id === id)!;
+    const clipBox = edge ? viewportRect(snap) : e.clip!.box;
+    const blank = await context.newPage();
+    try {
+      return await clippedContentVisible(page, blank, {
+        id,
+        fallback: null,
+        rects: e.rects,
+        clipBox,
+      });
+    } finally {
+      await blank.close();
+    }
+  }
+
+  it('doar spatiul gol de sub litere e taiat: nu e defect', async () => {
+    await page.setContent(PAGE('', `<div class="c"><span id="t">acasa acum</span></div>`));
+    expect(await check('#t')).toBe(false);
+  }, 30_000);
+
+  it('literele cu "coada" (g, p, y) sunt taiate jos: defect real', async () => {
+    await page.setContent(PAGE('', `<div class="c"><span id="t">pagini gratuite</span></div>`));
+    expect(await check('#t')).toBe(true);
+  }, 30_000);
+
+  it('titlul cu inaltime fixa isi taie singur ultimul rand: defect real', async () => {
+    await page.setContent(
+      PAGE(
+        '#t { width: 200px; height: 3em; overflow: hidden; margin: 0; font: 16px/1.5 Arial; }',
+        `<p id="t">Comunicat de presă: finalizarea proiectului de reabilitare a clădirii fostei băi</p>`,
+      ),
+    );
+    expect(await check('#t')).toBe(true);
+  }, 30_000);
+
+  it('text alb taiat dintr-un card inchis, pe fundal alb in afara lui: defect real', async () => {
+    // Ca pe primaria-iasi.ro: fara culoarea fortata, literele albe ar disparea pe fundalul alb
+    await page.setContent(
+      PAGE(
+        'body { background: #fff; } .card { background: #123; width: 220px; height: 60px; overflow: hidden; margin-top: 40px; display: flex; align-items: flex-end; } #t { color: #fff; margin: 0; font: 20px/1.4 Arial; }',
+        `<div class="card"><p id="t">Comunicat de presă privind reabilitarea clădirii fostei băi comunale</p></div>`,
+      ),
+    );
+    expect(await check('#t')).toBe(true);
+    expect(await page.evaluate(`document.querySelector("#t").getAttribute("style") ?? ""`)).toBe(
+      '',
+    );
+  }, 30_000);
+
+  it('linkul cazut sub meniul cu inaltime fixa nu se mai vede deloc: defect real', async () => {
+    await page.setContent(
+      PAGE(
+        'nav { height: 30px; overflow: hidden; width: 300px; } nav a { display: block; line-height: 30px; }',
+        `<nav><a href="#">Acasă</a><a id="t" href="#">Contact</a></nav>`,
+      ),
+    );
+    expect(await check('#t')).toBe(true);
+    // Taierea e pusa la loc
+    expect(await page.evaluate(`getComputedStyle(document.querySelector("nav")).overflowY`)).toBe(
+      'hidden',
+    );
+  }, 30_000);
+
+  it('la marginea paginii: spatiile de la capatul randului nu sunt defect, un cuvant taiat este', async () => {
+    const spaces = ' '.repeat(400);
+    await page.setContent(
+      PAGE(
+        'body { overflow-x: hidden; } p { white-space: pre; margin: 0; font: 20px Arial, sans-serif; }',
+        `<p id="gol">Scurt${spaces}</p><p id="plin">Scurt${spaces}Final</p>`,
+      ),
+    );
+    expect(await check('#gol', true)).toBe(false);
+    expect(await check('#plin', true)).toBe(true);
+    // Nimic ramas in stilul lui <body> (captura paginii intregi poate lasa atributul gol, "")
+    expect((await page.evaluate(`document.body.getAttribute("style")`)) ?? '').toBe('');
+    expect(await page.evaluate(`getComputedStyle(document.body).overflowX`)).toBe('hidden');
+  }, 30_000);
+
+  it('daca pagina se rearanjeaza cand ridicam taierea, nu decidem (semnalul ramane)', async () => {
+    // overflow: hidden face containerul sa-si cuprinda elementul plutitor; fara el, isi schimba inaltimea
+    await page.setContent(
+      PAGE(
+        '#c { overflow: hidden; width: 400px; font: 16px Arial; } #f { float: left; width: 100px; height: 120px; }',
+        `<div id="c" style="color: #000"><div id="f"></div><span id="t">acasa acum</span></div>`,
+      ),
+    );
+    expect(await check('#t')).toBeNull();
+    expect(await page.evaluate(`document.querySelector("#c").getAttribute("style")`)).toBe(
+      'color: #000',
+    );
   }, 30_000);
 });
 
