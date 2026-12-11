@@ -421,6 +421,8 @@ describe('verificarea aspectului paginii', () => {
               metaViewport: 'width=device-width',
               durationMs: 4200,
               partial: false,
+              // Pagina cu prea multe elemente: avertismentul ajunge pana la interfata
+              truncated: true,
               issues: [
                 {
                   kind: 'media-queries-suprapuse',
@@ -493,6 +495,7 @@ describe('verificarea aspectului paginii', () => {
       widths: [1400, 1340, 320],
       metaViewport: 'width=device-width',
       partial: false,
+      truncated: true,
       error: null,
     });
     expect(layout.issues.map((i) => i.kind)).toEqual([

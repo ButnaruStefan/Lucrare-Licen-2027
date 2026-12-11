@@ -1280,6 +1280,16 @@ describe('verificarea aspectului paginii', () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it('pagina cu prea multe elemente are un avertisment: restul nu a fost verificat', async () => {
+    await mockApi(page, {
+      scanSequence: [makeLayoutScan()],
+      layout: { ...LAYOUT, truncated: true },
+    });
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    await page.getByText('am verificat primele 1500 de elemente', { exact: false }).waitFor();
+    expect(await axeViolations()).toEqual([]);
+  });
+
   it('semnalul dintr-un element fix pe ecran spune ca nu se deruleaza odata cu pagina', async () => {
     const fixed = {
       ...LAYOUT,

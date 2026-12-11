@@ -229,6 +229,7 @@ model ScanLayout {
   metaViewport String?       @map("meta_viewport") // continutul meta viewport (null = lipseste)
   durationMs   Int           @map("duration_ms") // cat a durat verificarea
   partial      Boolean       @default(false) // oprita la limita de timp, inainte de toate latimile
+  truncated    Boolean       @default(false) // pagina avea mai multe elemente decat masuram: restul nu a fost verificat
   error        String? // de ce nu s-a putut face verificarea (null = s-a facut)
   createdAt    DateTime      @default(now()) @map("created_at")
   issues       LayoutIssue[]

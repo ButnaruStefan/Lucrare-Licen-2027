@@ -92,7 +92,9 @@ aleasa la pornire (`config.checks.layout`). Metoda vine din lucrarea Walsh, Kapf
 
 Rezultatul se salveaza in `scan_layouts` si `layout_issues`. Limita: 45 s pentru masuratori si
 cautarea capetelor, apoi verificarea e marcata "partiala" (sau capetele ramase "aproximative").
-Un esec nu strica scanarea (motivul e salvat).
+Se masoara cel mult 1500 de elemente cu continut pe pagina (`LAYOUT_MAX_ELEMENTS`), in ordinea
+din pagina; peste limita, verificarea e marcata `truncated`, iar interfata spune ca restul nu a
+fost verificat. Un esec nu strica scanarea (motivul e salvat).
 
 ## Verificarea manuala, pe scurt
 

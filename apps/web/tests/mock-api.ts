@@ -128,6 +128,7 @@ export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
   metaViewport: 'width=device-width, initial-scale=1',
   durationMs: 6400,
   partial: false,
+  truncated: false,
   error: null,
   issues: [
     {

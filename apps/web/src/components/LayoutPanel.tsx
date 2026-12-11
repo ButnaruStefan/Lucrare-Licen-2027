@@ -31,6 +31,7 @@ import { useId, useState } from 'react';
 import {
   LAYOUT_ISSUE_KINDS,
   LAYOUT_LEVELS,
+  LAYOUT_MAX_ELEMENTS,
   type LayoutIssue,
   type Scan,
   type ScanLayout,
@@ -100,6 +101,13 @@ function LayoutResult({ layout }: { layout: ScanLayout }) {
         <p className="notice notice--info">
           Pagina e foarte mare: verificarea s-a oprit la limita de timp, înainte de cele mai mici
           lățimi. Semnalele de mai jos sunt cele găsite până atunci.
+        </p>
+      )}
+      {layout.truncated && (
+        <p className="notice notice--info">
+          Pagina are foarte mult conținut: am verificat primele {LAYOUT_MAX_ELEMENTS} de elemente
+          (rânduri de text, imagini, butoane), în ordinea din pagină. Restul, de obicei partea de
+          jos a paginii, nu a fost verificat, deci acolo pot exista probleme pe care nu le arătăm.
         </p>
       )}
 

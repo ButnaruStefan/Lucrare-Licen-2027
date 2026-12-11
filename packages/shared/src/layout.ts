@@ -37,6 +37,13 @@ export const LAYOUT_ISSUE_KINDS = [
 export type LayoutIssueKind = (typeof LAYOUT_ISSUE_KINDS)[number];
 
 export const LAYOUT_LEVELS = ['visible', 'possible', 'info'] as const;
+
+/**
+ * Cate elemente cu continut (randuri de text, imagini, controale) masoara, cel mult, verificarea
+ * aspectului pe o pagina, in ordinea din pagina (pagina cea mai mare din lucrarea ReDeCheck avea
+ * 1469). Peste limita, restul nu e verificat (`truncated`), iar interfata o spune.
+ */
+export const LAYOUT_MAX_ELEMENTS = 1500;
 export type LayoutLevel = (typeof LAYOUT_LEVELS)[number];
 
 /** Un element implicat intr-un semnal: cum il gasesti si cum arata. */
@@ -151,6 +158,11 @@ export const scanLayoutSchema = z.object({
   durationMs: z.number().int(),
   /** true = verificarea s-a oprit la limita de timp, inainte de toate latimile. */
   partial: z.boolean(),
+  /**
+   * true = pagina avea mai multe elemente cu continut decat LAYOUT_MAX_ELEMENTS (la cel putin o
+   * latime): am verificat doar primele, in ordinea din pagina; restul nu a fost verificat.
+   */
+  truncated: z.boolean(),
   /** De ce nu s-a putut face verificarea (null = s-a facut). */
   error: z.string().nullable(),
   issues: z.array(layoutIssueSchema),

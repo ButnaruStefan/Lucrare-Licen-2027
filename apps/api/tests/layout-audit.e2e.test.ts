@@ -123,6 +123,7 @@ describe('verificarea aspectului', () => {
     expect(result.widths[0]).toBe(MAX_WIDTH);
     expect(result.widths.at(-1)).toBe(MIN_WIDTH);
     expect(result.partial).toBe(false);
+    expect(result.truncated).toBe(false);
     expect(result.metaViewport).toContain('device-width');
     expect(page.viewportSize()).toEqual({ width: 1366, height: 768 });
   }, 60_000);
@@ -256,6 +257,13 @@ describe('verificarea aspectului', () => {
       ]),
     );
     expect(result.widths).toEqual(expect.arrayContaining([767, 768, 769, 1023, 1024, 1279]));
+  }, 60_000);
+
+  it('pagina cu mai multe elemente decat limita e marcata: restul nu a fost verificat', async () => {
+    const paragraphs = Array.from({ length: MAX_ELEMENTS + 100 }, (_, i) => `<p>Rândul ${i}</p>`);
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}</head><body>
+      ${paragraphs.join('')}</body></html>`);
+    expect(result.truncated).toBe(true);
   }, 60_000);
 
   it('lipsa meta viewport e semnalata', async () => {

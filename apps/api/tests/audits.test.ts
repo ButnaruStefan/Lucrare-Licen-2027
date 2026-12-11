@@ -167,6 +167,7 @@ describe('POST /api/v1/projects/:projectId/audits', () => {
           metaViewport: null,
           durationMs: 1000,
           partial: false,
+          truncated: false,
           issues: [
             {
               kind: 'fara-meta-viewport',

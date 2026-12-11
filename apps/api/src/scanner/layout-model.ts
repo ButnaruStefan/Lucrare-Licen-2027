@@ -21,9 +21,10 @@
  * (pe pauza) si, la verificarea vizuala, `visibility` pe elementele unui semnal.
  * Scripturile sunt texte (nu functii TypeScript), ca sa ruleze exact asa in browser.
  */
+import { LAYOUT_MAX_ELEMENTS } from '@ro-a11y/shared';
 
-/** Cate elemente cu continut masuram, cel mult (pagina cea mai mare din lucrarea ReDeCheck avea 1469). */
-export const MAX_ELEMENTS = 1500;
+/** Cate elemente cu continut masuram, cel mult (vezi LAYOUT_MAX_ELEMENTS, in codul comun). */
+export const MAX_ELEMENTS = LAYOUT_MAX_ELEMENTS;
 
 /**
  * Timerele paginii pe care le asteptam dupa schimbarea latimii: cele programate cu o intarziere

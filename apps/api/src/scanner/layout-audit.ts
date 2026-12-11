@@ -120,6 +120,8 @@ export interface LayoutAuditResult {
   metaViewport: string | null;
   durationMs: number;
   partial: boolean;
+  /** Pagina avea mai multe elemente decat MAX_ELEMENTS (la cel putin o latime): restul nu e verificat. */
+  truncated: boolean;
   issues: LayoutIssueResult[];
 }
 
@@ -228,6 +230,7 @@ export async function auditLayout(
       metaViewport,
       durationMs: Date.now() - started,
       partial,
+      truncated: snapshots.some((s) => s.truncated),
       issues,
     };
   } finally {
