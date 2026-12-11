@@ -830,6 +830,108 @@ describe('straturi peste pagina (banner de cookie-uri, fereastra la deschidere)'
   }, 30_000);
 });
 
+describe('elementele fixe pe ecran (banner, fereastra, meniu fix)', () => {
+  /** Semnalele dintr-un element fix, cu selectorul elementelor. */
+  const inLayer = (result: LayoutAuditResult) =>
+    result.issues
+      .filter((i) => i.details.fixedLayer)
+      .map((i) => ({ kind: i.kind, selectors: i.elements.map((e) => e.selector), issue: i }));
+
+  it('butonul bannerului de cookie-uri iese din ecran pe telefon: raportat, cu captura', async () => {
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        #cookie { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px; background: #eee; }
+        #cookie .butoane { white-space: nowrap; }
+        #cookie button { width: 160px; margin-right: 8px; }
+      </style></head><body><main style="height: 2000px"><h1>Pagina</h1></main>
+      <div id="cookie"><p>Folosim cookie-uri.</p>
+        <div class="butoane"><button>Setări</button><button>Refuz</button><button id="accept">Accept tot</button></div>
+      </div></body></html>`);
+
+    const cut = inLayer(result).find(
+      (i) => i.kind === 'taiat-la-marginea-paginii' && i.selectors.includes('#accept'),
+    );
+    expect(cut).toBeDefined();
+    expect(cut!.issue.widthMax).toBeLessThan(560);
+    expect(cut!.issue.image).not.toBeNull();
+    // Linia "marginea ecranului" (ce e dincolo se vede derulind) nu se pune la elementele fixe
+    expect(cut!.issue.details.edgeX).toBeUndefined();
+  }, 60_000);
+
+  it('fereastra fixa prea inalta pe ecran ingust isi pierde butonul de jos: raportat, cu captura', async () => {
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        #fereastra { position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
+          width: min(90vw, 900px); background: #fff; border: 1px solid #333; padding: 16px; }
+        #fereastra p { margin: 0 0 12px; }
+      </style></head><body><main style="height: 2000px"><h1>Pagina</h1></main>
+      <div id="fereastra" role="dialog" aria-label="Abonare">
+        ${'<p>Primești săptămânal noutățile despre admitere, burse, cazare și evenimentele universității.</p>'.repeat(10)}
+        <button id="inchide">Închide</button>
+      </div></body></html>`);
+
+    const lost = inLayer(result).find(
+      (i) => i.kind === 'taiat-la-marginea-paginii' && i.selectors.includes('#inchide'),
+    );
+    expect(lost).toBeDefined();
+    expect(lost!.issue.widthMin).toBe(MIN_WIDTH);
+    expect(lost!.issue.image).not.toBeNull();
+  }, 60_000);
+
+  it('in antetul fix, titlul si meniul se suprapun pe ecran ingust: raportat, cu captura', async () => {
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        header { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #fff; }
+        h1 { margin: 0; font-size: 24px; line-height: 60px; padding-left: 16px; white-space: nowrap; }
+        nav { position: absolute; right: 16px; top: 18px; white-space: nowrap; }
+        nav a { margin-left: 16px; }
+      </style></head><body>
+      <header><h1 id="titlu">Universitatea Exemplu</h1>
+        <nav><a href="#">Admitere</a><a href="#">Studenți</a><a href="#">Contact</a></nav>
+      </header><main style="height: 2000px; padding-top: 80px"><p>Conținut</p></main></body></html>`);
+
+    const collision = inLayer(result).find(
+      (i) => i.kind === 'elemente-suprapuse' && i.selectors.includes('#titlu'),
+    );
+    expect(collision).toBeDefined();
+    expect(collision!.issue.image).not.toBeNull();
+  }, 60_000);
+
+  it('textul taiat de inaltimea fixa a bannerului: raportat, cu captura', async () => {
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        #banda { position: fixed; left: 0; right: 0; bottom: 0; height: 48px; overflow: hidden;
+          background: #123; color: #fff; padding: 12px; font: 16px/24px Arial, sans-serif; }
+      </style></head><body><main style="height: 2000px"><h1>Pagina</h1></main>
+      <div id="banda"><a id="link" href="#">Înscrierile la admitere sunt deschise până pe 20 iulie: vezi actele necesare</a></div>
+      </body></html>`);
+
+    const cut = inLayer(result).find(
+      (i) => i.kind === 'iese-din-container' && i.selectors.includes('#link'),
+    );
+    expect(cut).toBeDefined();
+    expect(cut!.issue.image).not.toBeNull();
+  }, 60_000);
+
+  it('nu raporteaza situatiile voite: stratul peste pagina, meniul ascuns lateral, containerul din afara stratului', async () => {
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        #invelis { overflow: hidden; width: 300px; }
+        header { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #fff; padding: 16px; }
+        #sertar { position: fixed; top: 0; left: 0; width: 280px; height: 100vh; transform: translateX(-100%); }
+        #cookie { position: fixed; left: 16px; right: 16px; bottom: 16px; background: #eee; padding: 12px; }
+      </style></head><body>
+      <div id="invelis">
+        <header><a href="#">Universitatea Exemplu</a></header>
+        <main style="height: 2000px"><p>Conținutul paginii trece pe sub antetul fix la derulare.</p></main>
+        <nav id="sertar"><a href="#">Admitere</a><a href="#">Studenți</a></nav>
+        <div id="cookie"><p>Folosim cookie-uri pentru funcționarea site-ului.</p><button>Accept</button></div>
+      </div></body></html>`);
+
+    expect(inLayer(result)).toEqual([]);
+  }, 60_000);
+});
+
 describe('tot fluxul, doar cu verificarea aspectului', () => {
   let fixtures: Server;
   let origin: string;

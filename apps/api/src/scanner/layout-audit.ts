@@ -29,7 +29,6 @@
 import { createHash } from 'node:crypto';
 import type { Page } from 'playwright';
 import type { Breakpoint, ElementBox, LayoutElement, LayoutIssue } from '@ro-a11y/shared';
-import { HIDE_OVERLAYS_SCRIPT, RESTORE_SCRIPT } from './capture';
 import { clippedContentVisible, overlapVisible, type Fallback } from './visual-check';
 import {
   ADVANCE_SCRIPT,
@@ -49,12 +48,12 @@ import {
 } from './layout-model';
 import {
   detectLayoutIssues,
+  edgeBox,
   parseBreakpoints,
   refineEdge,
   stateAt,
   sweepWidths,
   transitionPairs,
-  viewportRect,
   MAX_WIDTH,
   MIN_WIDTH,
   type LayoutFinding,
@@ -239,6 +238,9 @@ export async function auditLayout(
 
 type Resize = (width: number) => Promise<void>;
 
+/** Pagina derulata inapoi sus, dupa re-verificarile de la o latime. */
+const SCROLL_TOP_SCRIPT = `window.scrollTo({ top: 0, behavior: "instant" })`;
+
 /** Schimba latimea ferestrei si asteapta ca pagina sa se rearanjeze (SETTLE_SCRIPT). */
 async function resizeTo(
   page: Page,
@@ -328,6 +330,9 @@ async function refineFindings(
 const emptySnapshot: LayoutSnapshot = {
   width: 0,
   viewportWidth: 0,
+  viewportHeight: 0,
+  scrollX: 0,
+  scrollY: 0,
   scrollWidth: 0,
   rootClipsX: false,
   elements: [],
@@ -395,7 +400,8 @@ interface Kept {
 /**
  * Descrie elementele fiecarui semnal si face capturile. Selectorii si textul nu depind de
  * latime (ii citim o data); pozitiile da, deci pentru fiecare captura fereastra revine la
- * latimea problemei. Elementele fixe (meniuri lipite, bannere) sunt ascunse in capturi.
+ * latimea problemei. Straturile fixe (meniuri, bannere) sunt ascunse in capturi, mai putin cel
+ * verificat (`verifyInView`).
  * Fiecare captura e protejata separat: una nereusita nu le opreste pe celelalte.
  */
 async function describeAndCapture(
@@ -467,7 +473,6 @@ async function describeAndCapture(
     if (Date.now() > deadline) break;
     try {
       await resize(width);
-      await page.evaluate(HIDE_OVERLAYS_SCRIPT);
       for (const { f, index } of items) {
         if (Date.now() > deadline) break;
         // O verificare sau o captura nereusita nu strica restul
@@ -492,7 +497,7 @@ async function describeAndCapture(
     } catch {
       // latimea nu s-a putut pregati: trecem la urmatoarea
     } finally {
-      await page.evaluate(RESTORE_SCRIPT).catch(() => {});
+      await page.evaluate(SCROLL_TOP_SCRIPT).catch(() => {});
     }
   }
   if (blank) await (blank as Page).close().catch(() => {});
@@ -715,7 +720,6 @@ async function captureHidden(
     let left = items;
     try {
       await resize(width);
-      await page.evaluate(HIDE_OVERLAYS_SCRIPT);
       const positions = new Set<string>();
       for (let step = 0; step <= MAX_HIDDEN_STEPS && left.length > 0; step++) {
         if (outOfTime() || screenshots <= 0) break;
@@ -771,7 +775,7 @@ async function captureHidden(
     } catch {
       // latimea nu s-a putut pregati: trecem la urmatoarea
     } finally {
-      await page.evaluate(RESTORE_SCRIPT).catch(() => {});
+      await page.evaluate(SCROLL_TOP_SCRIPT).catch(() => {});
     }
   }
   if (blank) await (blank as Page).close().catch(() => {});
@@ -901,7 +905,8 @@ async function checkAndCapture(
   // Continutul taiat: era ceva desenat in partea taiata?
   if (f.kind === 'iese-din-container' || f.kind === 'taiat-la-marginea-paginii') {
     const e = snap.elements.find((el) => el.id === f.ids[0]);
-    const clipBox = f.kind === 'iese-din-container' ? e?.clip?.box : viewportRect(snap);
+    const clipBox =
+      f.kind === 'iese-din-container' ? e?.clip?.box : e && edgeBox({ ...snap, width }, e);
     if (e && clipBox) {
       const visible = await clippedContentVisible(page, await blankPage(), {
         id: f.ids[0]!,
@@ -959,7 +964,11 @@ async function captureFinding(
   });
   result.image = { data, format: 'jpeg', width: crop[2], height: crop[3], viewportWidth: width };
   result.boxes = boxes.map((b) => toImageBox(b, crop)).filter((b): b is ElementBox => !!b);
-  if (f.kind === 'derulare-orizontala' || f.kind === 'taiat-la-marginea-paginii') {
+  // Linia "marginea ecranului" (ce e dincolo se vede deruland): nu si la elementele fixe
+  if (
+    f.kind === 'derulare-orizontala' ||
+    (f.kind === 'taiat-la-marginea-paginii' && !result.details.fixedLayer)
+  ) {
     const edge = pageSize[2] - crop[0];
     if (edge > 0 && edge < crop[2]) result.details = { ...result.details, edgeX: edge };
   }

@@ -118,7 +118,14 @@ const MEASURE_HELPERS = `
   const ROOT_CTX = {
     parent: null, fixed: false, ellipsis: false, opacityZero: false, opacity: 1,
     clips: [], clip: null, inScroller: false, wide: false, clipAncestors: [],
+    layer: null, cb: false,
   };
+  // Un stramos cu transform, filter, perspective sau contain devine "cutia" elementelor fixe din
+  // el (MDN, position: fixed): acestea nu mai stau pe ecran, ci in el. Nu le tratam ca straturi.
+  const holdsFixed = (s) => s.transform !== "none" || s.filter !== "none" ||
+    s.perspective !== "none" || /paint|layout|strict|content/.test(s.contain) ||
+    /transform|filter|perspective/.test(s.willChange) ||
+    (!!s.backdropFilter && s.backdropFilter !== "none");
   // Caseta trece de marginea din stanga sau din dreapta a containerului care taie
   const crossesX = (b, clipBox) => b[0] < clipBox[0] - 3 || b[0] + b[2] > clipBox[0] + clipBox[2] + 3;
   // Elementele care ies din fereastra spre dreapta (completat de step, folosit de MEASURE_SCRIPT)
@@ -129,6 +136,11 @@ const MEASURE_HELPERS = `
     if (SKIP.has(tag)) return null;
     const s = getComputedStyle(el);
     if (s.display === "none") return null;
+    // Un element fix pe ecran (banner, fereastra, meniu fix) incepe un strat: containerele din
+    // afara lui nu il taie (e asezat fata de ecran), deci taierile mostenite nu mai conteaza
+    if (s.position === "fixed" && !ctx.cb && el !== root && el !== body) {
+      ctx = { ...ctx, clips: [], clip: null, clipAncestors: [], inScroller: false, layer: idOf(el) };
+    }
     const opacityZero = ctx.opacityZero || Number(s.opacity) === 0;
     // Opacitatea efectiva (a elementului si a stramosilor), pentru textul abia vizibil
     const opacity = ctx.opacity * Number(s.opacity);
@@ -201,6 +213,7 @@ const MEASURE_HELPERS = `
         kind,
         interactive: el.matches(INTERACTIVE),
         fixed,
+        layer: ctx.layer,
         ellipsis,
         faint: opacity * alpha < 0.35,
         inScroller: ctx.inScroller,
@@ -221,12 +234,18 @@ const MEASURE_HELPERS = `
     const clipAncestors = ownClip !== ctx.clip ? [] : ctx.clipAncestors.concat([box]);
     return {
       entry,
-      next: { parent, fixed, ellipsis, opacityZero, opacity, clips: ownClips, clip: ownClip, inScroller, wide, clipAncestors },
+      next: {
+        parent, fixed, ellipsis, opacityZero, opacity, clips: ownClips, clip: ownClip, inScroller, wide,
+        clipAncestors, layer: ctx.layer, cb: ctx.cb || holdsFixed(s),
+      },
     };
   }
 
   const scroller = document.scrollingElement || root;
-  const pageInfo = () => ({ viewportWidth: vw, scrollWidth: scroller.scrollWidth, rootClipsX });
+  const pageInfo = () => ({
+    viewportWidth: vw, viewportHeight: root.clientHeight, scrollX: sx, scrollY: sy,
+    scrollWidth: scroller.scrollWidth, rootClipsX,
+  });
 `;
 
 /**
@@ -595,14 +614,24 @@ export const REVEAL_SCRIPT = `async (ids, fallbacks) => {
     if (target) break;
   }
   if (!target) return false;
+  // Un element dintr-un strat fix (banner, fereastra) sta pe ecran oricum: nu derulam
+  let onScreen = false;
+  for (let n = target; n && n.nodeType === 1; n = n.parentElement || (n.parentNode && n.parentNode.host) || null) {
+    if (getComputedStyle(n).position === "fixed") {
+      onScreen = true;
+      break;
+    }
+  }
   // Doar fereastra paginii, nu si containerele elementului: scrollIntoView ar derula si un
   // container cu overflow: hidden, aducand "la vedere" exact continutul pe care il taie
   const r = target.getBoundingClientRect();
-  window.scrollTo({
-    top: Math.max(0, window.scrollY + r.top + r.height / 2 - window.innerHeight / 2),
-    left: window.scrollX,
-    behavior: "instant",
-  });
+  if (!onScreen) {
+    window.scrollTo({
+      top: Math.max(0, window.scrollY + r.top + r.height / 2 - window.innerHeight / 2),
+      left: window.scrollX,
+      behavior: "instant",
+    });
+  }
   const t = window.__w4aTimers;
   const sleep = (ms) => new Promise((done) => ((t && t.setTimeout) || setTimeout).call(window, done, ms));
   const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
@@ -685,6 +714,8 @@ export const CLIP_LIFT_SCRIPT = `(id, fallback, lift) => {
     const s = getComputedStyle(n);
     if (s.clipPath !== "none" || /paint|strict|content/.test(s.contain)) return null;
     if (s.overflowX !== "visible" || s.overflowY !== "visible") clipping.push(n);
+    // Un element fix e asezat fata de ecran: stramosii lui nu il taie
+    if (s.position === "fixed") break;
   }
   const watched = [el, ...clipping.filter((n) => n !== el)];
   const before = watched.map(where);

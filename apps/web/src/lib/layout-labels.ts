@@ -38,7 +38,7 @@ export const LAYOUT_KIND_INFO: Record<LayoutIssueKind, LayoutKindInfo> = {
   'taiat-la-marginea-paginii': {
     title: 'Conținut tăiat la marginea paginii',
     explanation:
-      'Pagina ascunde derularea orizontală (overflow-x: hidden), iar elementul marcat trece de marginea ecranului: o parte din el nu se mai vede deloc.',
+      'Elementul marcat trece de marginea ecranului, iar ce iese nu poate fi adus la vedere: pagina ascunde derularea orizontală (overflow-x: hidden) sau elementul e fix pe ecran (nu se derulează deloc). O parte din el nu se mai vede.',
     fix: 'Elementul trebuie să se îngusteze odată cu pagina (lățime în procente, max-width: 100%, text care se rupe pe mai multe rânduri).',
     source: REDECHECK,
   },

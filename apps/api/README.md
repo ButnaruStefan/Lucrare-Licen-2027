@@ -81,7 +81,10 @@ aleasa la pornire (`config.checks.layout`). Metoda vine din lucrarea Walsh, Kapf
 3. regulile (`layout-rules.ts`, functii simple, testate fara browser) gasesc semnalele: derulare
    orizontala, continut taiat la marginea paginii, elemente suprapuse, continut iesit din
    containerul care il taie, media queries active simultan, meta viewport lipsa sau cu latime fixa.
-   Un semnal e raportat doar daca la latimea vecina, mai mare, totul era in regula;
+   Un semnal e raportat doar daca la latimea vecina, mai mare, totul era in regula. Elementele
+   fixe pe ecran (banner de cookie-uri, fereastra, meniu fix) nu sunt comparate cu restul paginii
+   (stau voit peste ea), ci doar intre ele si cu marginile ecranului, pe toate laturile: ce iese
+   din ecran nu poate fi adus la vedere prin derulare;
 4. capetele exacte ale fiecarui interval: cautare binara intre ultima latime unde semnalul apare
    si latimea vecina unde nu apare (intai la breakpoint-urile paginii), masurand doar elementele
    semnalului;

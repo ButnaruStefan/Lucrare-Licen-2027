@@ -432,6 +432,11 @@ function IssueFacts({ issue }: { issue: LayoutIssue }) {
   if (details.overlap) {
     facts.push(`Se suprapun pe ${details.overlap.width} × ${details.overlap.height} px.`);
   }
+  if (details.fixedLayer) {
+    facts.push(
+      'Elementul face parte dintr-un element fix pe ecran (de exemplu un banner de cookie-uri, o fereastră sau un meniu fix): nu se derulează odată cu pagina, deci ce iese din ecran nu poate fi adus la vedere.',
+    );
+  }
   if (details.metaViewport !== undefined) {
     facts.push(`Eticheta găsită: content="${details.metaViewport}".`);
   }

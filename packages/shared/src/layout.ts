@@ -74,6 +74,11 @@ export const layoutDetailsSchema = z.object({
    */
   fullyHidden: z.boolean().optional(),
   /**
+   * Elementele sunt intr-un element fix pe ecran (banner de cookie-uri, fereastra, meniu fix):
+   * nu se deruleaza odata cu pagina, deci ce iese din ecran nu poate fi adus la vedere.
+   */
+  fixedLayer: z.boolean().optional(),
+  /**
    * De ce nu exista captura (semnalul ramane valid):
    *   - not-visible: la latimea problemei, elementul nu se vedea in pagina (ex. un card al unui
    *                  carusel, aflat in afara lui), nici dupa ce am rotit caruselele card cu card;

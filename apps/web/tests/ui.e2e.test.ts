@@ -1280,6 +1280,24 @@ describe('verificarea aspectului paginii', () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it('semnalul dintr-un element fix pe ecran spune ca nu se deruleaza odata cu pagina', async () => {
+    const fixed = {
+      ...LAYOUT,
+      issues: LAYOUT.issues.map((i) =>
+        i.id === '77777777-7777-4777-8777-777777777777'
+          ? { ...i, details: { overflowPx: 14, fixedLayer: true } }
+          : i,
+      ),
+    };
+    await mockApi(page, { scanSequence: [makeLayoutScan()], layout: fixed });
+    await page.goto(`${baseUrl}/scanari/${SCAN_ID}`);
+    const issue = page.locator('details.layout-issue', { hasText: 'Iași Today' });
+    await issue.locator(':scope > summary').click();
+    await issue.getByText('face parte dintr-un element fix pe ecran', { exact: false }).waitFor();
+    await issue.getByText('Iese cu 14 px', { exact: false }).waitFor();
+    expect(await axeViolations()).toEqual([]);
+  });
+
   it('cu ambele verificari, un selector mare arata cate o sectiune; detaliile tehnice sunt la final', async () => {
     const both = makeScan({
       config: { ...makeScan().config, checks: { accessibility: true, layout: true } },

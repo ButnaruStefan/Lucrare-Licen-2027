@@ -16,6 +16,13 @@
  *   - media-queries-suprapuse   (cauza din RLF 4: max-width: N si min-width: N, active la N px);
  *   - fara-meta-viewport, meta-viewport-latime-fixa (web.dev, MDN).
  *
+ * Elementele fixe pe ecran (banner de cookie-uri, fereastra, meniu fix) formeaza "straturi": stau
+ * voit peste pagina, deci NU le comparam cu restul paginii. Le verificam insa intre ele, in
+ * acelasi strat (suprapuneri, iesiri din container), si fata de marginile ecranului, pe toate
+ * patru laturile: un element fix nu se deruleaza, deci ce iese din ecran nu poate fi adus la
+ * vedere (WCAG 1.4.10, reasezarea continutului). Semnalele lor au `fixedLayer` in detalii.
+ * Elementele lipite (sticky) raman in afara regulilor.
+ *
  * Toate pragurile de mai jos sunt alegeri proprii W4A (nu vin din lucrare), cu motivul scris.
  */
 import type { Breakpoint, LayoutDetails, LayoutIssueKind, LayoutLevel } from '@ro-a11y/shared';
@@ -35,6 +42,12 @@ export interface MeasuredElement {
   interactive: boolean;
   /** Fix pe ecran (position: fixed / sticky, el sau un stramos): se misca la derulare. */
   fixed: boolean;
+  /**
+   * Stratul fix din care face parte: numarul celui mai apropiat element (el sau un stramos) cu
+   * position: fixed, asezat fata de ecran (ex. bannerul de cookie-uri). null = pagina obisnuita
+   * (sau un element lipit, sticky, care nu e verificat).
+   */
+  layer: number | null;
   /** Taiere voita a textului (text-overflow: ellipsis sau -webkit-line-clamp). */
   ellipsis: boolean;
   /**
@@ -64,6 +77,11 @@ export interface LayoutSnapshot {
   width: number;
   /** Latimea zonei vizibile a paginii (fara bara de derulare verticala). */
   viewportWidth: number;
+  /** Inaltimea ecranului (zona vizibila), pentru elementele fixe. */
+  viewportHeight: number;
+  /** Cat era derulata pagina la masurare (coordonatele sunt fata de coltul paginii). */
+  scrollX: number;
+  scrollY: number;
   /** Latimea totala a paginii: mai mare decat viewportWidth = derulare orizontala. */
   scrollWidth: number;
   /** Pagina ascunde derularea orizontala (overflow-x: hidden / clip pe html sau body). */
@@ -247,21 +265,49 @@ export function viewportRect(snap: Pick<LayoutSnapshot, 'viewportWidth'>): Rect 
   return [0, -1e7, snap.viewportWidth, 2e7];
 }
 
+/** Ecranul (zona vizibila la masurare), in coordonatele paginii: marginea elementelor fixe. */
+export function screenRect(
+  snap: Pick<LayoutSnapshot, 'viewportWidth' | 'viewportHeight' | 'scrollX' | 'scrollY'>,
+): Rect {
+  return [snap.scrollX, snap.scrollY, snap.viewportWidth, snap.viewportHeight];
+}
+
+/** Elementul intra in reguli: e in pagina obisnuita sau intr-un strat fix (nu lipit, sticky). */
+function checked(e: MeasuredElement): boolean {
+  return !e.fixed || e.layer !== null;
+}
+
+/** Marginea fata de care verificam taierea: latimea paginii sau, la un element fix, ecranul. */
+export function edgeBox(snap: LayoutSnapshot, e: MeasuredElement): Rect {
+  return e.layer !== null ? screenRect(snap) : viewportRect(snap);
+}
+
 /** Taiat la marginea paginii: starea unui element la o latime. */
 function edgeState(snap: LayoutSnapshot, e: MeasuredElement | undefined): State {
-  if (!e || e.fixed || e.inScroller || e.visible.length === 0) return 'absent';
-  const page = viewportRect(snap);
-  if (!e.visible.some((r) => intersect(r, page))) return 'absent'; // complet afara: ascuns voit
+  if (!e || !checked(e) || e.inScroller || e.visible.length === 0) return 'absent';
+  const page = edgeBox(snap, e);
+  if (!e.visible.some((r) => intersect(r, page))) {
+    // Complet afara: de obicei ascuns voit (ex. un meniu care intra din lateral). La un element
+    // fix, complet SUB (sau deasupra) ecranului, dar in latimea lui: a cazut din ecran (ex.
+    // butonul unei ferestre prea inalte) si nu poate fi adus la vedere
+    const sideways = e.visible.some((r) => r[0] >= page[0] + page[2] || r[0] + r[2] <= page[0]);
+    return e.layer !== null && !sideways ? 'bad' : 'absent';
+  }
   if (overflowBeyond(e.visible, page) <= TOLERANCE_PX) return 'good';
+  // Un element fix nu se deruleaza odata cu pagina: ce iese din ecran e pierdut
+  if (e.layer !== null) return 'bad';
   // Daca pagina se deruleaza, continutul se poate vedea: semnalul e "derulare-orizontala"
   return scrollsAt(snap) ? 'absent' : 'bad';
 }
 
-/** Elemente suprapuse: starea unei perechi la o latime. */
+/** Elementul se compara la suprapuneri (se vede, nu e decor estompat, intra in reguli). */
+function comparable(e: MeasuredElement | undefined): e is MeasuredElement {
+  return !!e && checked(e) && !e.faint && e.visible.length > 0;
+}
+
+/** Elemente suprapuse: starea unei perechi la o latime (doar in acelasi strat). */
 function collisionState(a: MeasuredElement | undefined, b: MeasuredElement | undefined): State {
-  const shown = (e: MeasuredElement | undefined): e is MeasuredElement =>
-    !!e && !e.fixed && !e.faint && e.visible.length > 0;
-  if (!shown(a) || !shown(b)) return 'absent';
+  if (!comparable(a) || !comparable(b) || a.layer !== b.layer) return 'absent';
   return overlapOf(collisionRects(a), collisionRects(b)) ? 'bad' : 'good';
 }
 
@@ -278,7 +324,7 @@ function overflowByAxis(rects: Rect[], box: Rect): { x: number; y: number } {
 
 /** Iese din container: starea unui element la o latime. */
 function protrusionState(e: MeasuredElement | undefined): State {
-  if (!e || e.fixed || e.kind === 'media' || e.ellipsis) return 'absent';
+  if (!e || !checked(e) || e.kind === 'media' || e.ellipsis) return 'absent';
   if (!e.clip) return 'good';
   const box = e.clip.box;
   // Taiat doar lateral, impreuna cu cardul lui (un carusel care lasa sa se vada o bucata din
@@ -337,6 +383,11 @@ function brokenRuns(states: State[]): Array<{ from: number; to: number }> {
 /** Latimea din mijlocul unui interval (acolo facem captura). */
 function middle(widths: number[], from: number, to: number): number {
   return widths[Math.floor((from + to) / 2)]!;
+}
+
+/** Mentiunea "in elementul fix" pentru semnalele din straturile fixe. */
+function layerDetails(elements: MeasuredElement[]): { fixedLayer?: true } {
+  return elements.some((e) => e.layer !== null) ? { fixedLayer: true } : {};
 }
 
 function byId(snapshot: LayoutSnapshot): Map<number, MeasuredElement> {
@@ -413,7 +464,8 @@ export function findEdgeCuts(snapshots: LayoutSnapshot[]): LayoutFinding[] {
         ids: [id],
         captureWidth: middle(widths, run.from, run.to),
         details: {
-          overflowPx: Math.round(overflowBeyond(e.visible, viewportRect(snap))),
+          overflowPx: Math.round(overflowBeyond(e.visible, edgeBox(snap, e))),
+          ...layerDetails([e]),
         },
       });
     }
@@ -439,11 +491,7 @@ export function findCollisions(snapshots: LayoutSnapshot[]): LayoutFinding[] {
     const [a, b] = key.split('-').map(Number) as [number, number];
     const states = snapshots.map((_, i): State => {
       if (overlaps[i]!.has(key)) return 'bad';
-      const ea = maps[i]!.get(a);
-      const eb = maps[i]!.get(b);
-      const shown = (e: MeasuredElement | undefined) =>
-        e && !e.fixed && !e.faint && e.visible.length > 0;
-      return shown(ea) && shown(eb) ? 'good' : 'absent';
+      return collisionState(maps[i]!.get(a), maps[i]!.get(b)) === 'absent' ? 'absent' : 'good';
     });
     for (const run of brokenRuns(states)) {
       const rep = Math.floor((run.from + run.to) / 2);
@@ -457,7 +505,7 @@ export function findCollisions(snapshots: LayoutSnapshot[]): LayoutFinding[] {
         widthMax: widths[run.from]!,
         ids: [a, b],
         captureWidth: middle(widths, run.from, run.to),
-        details: { overlap: overlaps[rep]!.get(key)! },
+        details: { overlap: overlaps[rep]!.get(key)!, ...layerDetails([ea, eb]) },
       });
     }
   }
@@ -470,7 +518,7 @@ function collisionsAt(
   map: Map<number, MeasuredElement>,
 ): Map<string, { width: number; height: number }> {
   const result = new Map<string, { width: number; height: number }>();
-  const candidates = snap.elements.filter((e) => !e.fixed && !e.faint && e.visible.length > 0);
+  const candidates = snap.elements.filter(comparable);
   // Impartim pagina in benzi orizontale, ca sa nu comparam fiecare element cu toate celelalte
   const BAND = 200;
   const bands = new Map<number, MeasuredElement[]>();
@@ -495,7 +543,7 @@ function collisionsAt(
         const a = Math.min(x.id, y.id);
         const b = Math.max(x.id, y.id);
         const key = `${a}-${b}`;
-        if (result.has(key)) continue;
+        if (result.has(key) || x.layer !== y.layer) continue;
         if (isAncestor(map, x.id, y.id) || isAncestor(map, y.id, x.id)) continue;
         const overlap = overlapOf(collisionRects(x), collisionRects(y));
         if (overlap) result.set(key, overlap);
@@ -534,6 +582,7 @@ export function findContainerProtrusions(snapshots: LayoutSnapshot[]): LayoutFin
           overflowPx: Math.round(overflowBeyond(e.rects, e.clip!.box)),
           // nicio parte din text nu mai e in container: pe ecran nu se vede deloc
           ...(e.rects.some((r) => intersect(r, e.clip!.box)) ? {} : { fullyHidden: true }),
+          ...layerDetails([e]),
         },
       });
     }

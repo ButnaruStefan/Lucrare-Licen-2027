@@ -37,9 +37,10 @@
  *      MIN_INK_PIXELS la ambele culori, partea taiata era goala, deci semnalul e o alarma falsa.
  *      Intrebarea e "sunt litere in partea taiata?", nu "ce culoare au": de aceea culoarea fortata.
  *
- * Prudenta: daca nu putem decide (poza nereusita, zona prea mica, pagina in miscare), intoarcem
- * null, iar semnalul ramane. Pozele se compara pixel cu pixel intr-un canvas, intr-o fila goala a aceluiasi browser
- * (ca la captura hartii problemelor, `capture.ts`), fara o biblioteca de imagini.
+ * Prudenta: daca nu putem decide (poza nereusita, zona prea mica, pagina in miscare, o parte din
+ * element in afara paginii, care nu poate fi fotografiata), intoarcem null, iar semnalul ramane.
+ * Pozele se compara pixel cu pixel intr-un canvas, intr-o fila goala a aceluiasi browser (ca la
+ * captura hartii problemelor, `capture.ts`), fara o biblioteca de imagini.
  */
 import type { Page } from 'playwright';
 import { CLIP_LIFT_SCRIPT, INK_COLOR_SCRIPT, VISIBILITY_SCRIPT } from './layout-model';
@@ -246,16 +247,19 @@ export async function clippedContentVisible(
       '[document.documentElement.scrollWidth, document.documentElement.scrollHeight]',
     )) as [number, number];
     if (target.rects.length === 0) return null;
-    const x = Math.max(0, Math.floor(Math.min(...target.rects.map((r) => r[0]))));
-    const y = Math.max(0, Math.floor(Math.min(...target.rects.map((r) => r[1]))));
-    const right = Math.min(
-      pageSize[0],
-      Math.ceil(Math.max(...target.rects.map((r) => r[0] + r[2]))),
-    );
-    const bottom = Math.min(
-      pageSize[1],
-      Math.ceil(Math.max(...target.rects.map((r) => r[1] + r[3]))),
-    );
+    const left = Math.floor(Math.min(...target.rects.map((r) => r[0])));
+    const top = Math.floor(Math.min(...target.rects.map((r) => r[1])));
+    const farRight = Math.ceil(Math.max(...target.rects.map((r) => r[0] + r[2])));
+    const farBottom = Math.ceil(Math.max(...target.rects.map((r) => r[1] + r[3])));
+    // O parte din element e in afara paginii, in lateral sau sub ea (ex. un banner fix mai lat
+    // decat ecranul: el nu lateste pagina): partea aceea nu poate fi fotografiata, deci nu putem
+    // decide. 1 px de toleranta (rotunjirile). Sus nu: caseta literelor de pe primul rand al
+    // paginii urca adesea cativa px deasupra ei (spatiul pentru accente), fara nimic desenat.
+    if (left < -1 || farRight > pageSize[0] + 1 || farBottom > pageSize[1] + 1) return null;
+    const x = Math.max(0, left);
+    const y = Math.max(0, top);
+    const right = Math.min(pageSize[0], farRight);
+    const bottom = Math.min(pageSize[1], farBottom);
     if (right - x < MIN_REGION_PX || bottom - y < MIN_REGION_PX) return null;
     const clip = { x, y, width: right - x, height: bottom - y };
     const shot = () => page.screenshot({ type: 'png', fullPage: true, clip });

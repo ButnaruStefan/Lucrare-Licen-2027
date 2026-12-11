@@ -42,6 +42,7 @@ function el(id: number, rects: Rect[], extra: Partial<MeasuredElement> = {}): Me
     kind: 'text',
     interactive: false,
     fixed: false,
+    layer: null,
     ellipsis: false,
     faint: false,
     inScroller: false,
@@ -62,6 +63,9 @@ function snap(width: number, elements: MeasuredElement[], extra: Partial<LayoutS
   return {
     width,
     viewportWidth: width,
+    viewportHeight: 768,
+    scrollX: 0,
+    scrollY: 0,
     scrollWidth: width,
     rootClipsX: false,
     elements,
@@ -498,5 +502,94 @@ describe('capetele exacte ale intervalului', () => {
       'bad',
     );
     expect(stateAt(finding('media-queries-suprapuse', []), snap(700, []))).toBeNull();
+  });
+});
+
+describe('elementele fixe pe ecran (straturi)', () => {
+  /** Un element din stratul fix 100 (ex. bannerul de cookie-uri). */
+  const fx = (id: number, rects: Rect[], extra: Partial<MeasuredElement> = {}) =>
+    el(id, rects, { fixed: true, layer: 100, ...extra });
+
+  it('butonul bannerului fix care iese din ecran e raportat, chiar daca pagina se deruleaza', () => {
+    const findings = findEdgeCuts([
+      snap(1400, [fx(1, [[1200, 700, 100, 40]])]),
+      // pagina e mai lata decat ecranul, dar un element fix nu se deruleaza odata cu ea
+      snap(340, [fx(1, [[300, 700, 100, 40]])], { scrollWidth: 500 }),
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.details.fixedLayer).toBe(true);
+    expect(findings[0]!.details.overflowPx).toBe(60);
+  });
+
+  it('fereastra fixa mai inalta decat ecranul isi pierde partea de jos', () => {
+    const findings = findEdgeCuts([
+      snap(1400, [fx(1, [[100, 600, 300, 100]])]),
+      snap(340, [fx(1, [[10, 700, 300, 120]])]), // trece de 768 px (inaltimea ecranului)
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.details.overflowPx).toBe(52);
+  });
+
+  it('marginea e ecranul la derularea de la masurare', () => {
+    const at = (scrollY: number, y: number) => snap(340, [fx(1, [[10, y, 300, 40]])], { scrollY });
+    // derulata 1000 px: ecranul e 1000-1768, deci elementul de la 1700-1740 e intreg
+    expect(
+      findEdgeCuts([snap(1400, [fx(1, [[10, 1700, 300, 40]])], { scrollY: 1000 }), at(1000, 1700)]),
+    ).toEqual([]);
+    expect(
+      findEdgeCuts([snap(1400, [fx(1, [[10, 1700, 300, 40]])], { scrollY: 1000 }), at(1000, 1750)]),
+    ).toHaveLength(1);
+  });
+
+  it('butonul cazut in intregime sub ecran (fereastra prea inalta) e raportat', () => {
+    const findings = findEdgeCuts([
+      snap(1400, [fx(1, [[100, 600, 100, 40]])]),
+      snap(340, [fx(1, [[10, 800, 100, 40]])]),
+    ]);
+    expect(findings).toHaveLength(1);
+  });
+
+  it('meniul fix ascuns complet in afara ecranului (intra din lateral) nu e raportat', () => {
+    const findings = findEdgeCuts([
+      snap(1400, [fx(1, [[-300, 0, 280, 40]])]),
+      snap(340, [fx(1, [[-300, 0, 280, 40]])]),
+    ]);
+    expect(findings).toEqual([]);
+  });
+
+  it('suprapunerea din acelasi strat e raportata; cea cu pagina sau cu alt strat nu', () => {
+    const findings = findCollisions([
+      snap(1400, [
+        fx(1, [[0, 0, 200, 30]]),
+        fx(2, [[400, 0, 200, 30]]),
+        el(3, [[0, 0, 600, 30]]), // continutul paginii, sub banner: voit
+        fx(4, [[800, 0, 100, 30]], { layer: 200 }), // alt strat (ex. butonul de chat)
+      ]),
+      snap(340, [
+        fx(1, [[0, 0, 200, 30]]),
+        fx(2, [[100, 0, 200, 30]]),
+        el(3, [[0, 0, 300, 30]]),
+        fx(4, [[0, 0, 100, 30]], { layer: 200 }),
+      ]),
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.ids).toEqual([1, 2]);
+    expect(findings[0]!.details.fixedLayer).toBe(true);
+  });
+
+  it('textul taiat de containerul din bannerul fix e raportat; elementul lipit (sticky) nu', () => {
+    const box: Rect = [0, 700, 340, 60];
+    const findings = findContainerProtrusions([
+      snap(1400, [
+        fx(1, [[0, 700, 300, 20]], { clip: { id: 9, box: [0, 700, 1400, 60] } }),
+        el(2, [[0, 0, 300, 20]], { fixed: true, clip: { id: 8, box: [0, 0, 1400, 60] } }),
+      ]),
+      snap(340, [
+        fx(1, [[0, 750, 300, 20]], { clip: { id: 9, box } }),
+        el(2, [[0, 50, 300, 20]], { fixed: true, clip: { id: 8, box: [0, 0, 340, 60] } }),
+      ]),
+    ]);
+    expect(findings.map((f) => f.ids)).toEqual([[1]]);
+    expect(findings[0]!.details.fixedLayer).toBe(true);
   });
 });
