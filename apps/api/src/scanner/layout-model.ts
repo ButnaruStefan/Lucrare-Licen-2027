@@ -751,6 +751,65 @@ export const VISIBILITY_SCRIPT = `(ids, fallbacks, hide) => {
 }`;
 
 /**
+ * Ascunde (`hide` = true) sau readuce straturile puse peste pagina: elementele fixe pe ecran
+ * (banner de cookie-uri, buton "inapoi sus", widget de accesibilitate sau de chat, fereastra
+ * aparuta la deschidere) si cele lipite pe toata pagina (antet sticky al carui parinte e toata
+ * pagina). Acelasi criteriu ca la harta problemelor (`capture.ts`); panourile lipite doar in
+ * sectiunea lor sunt continut si raman. Folosit la re-verificarea "la vedere" (`layout-audit.ts`):
+ * dupa ce aducem elementul pe ecran, un asemenea strat poate sta chiar peste el. In pozele
+ * verificarii vizuale (`visual-check.ts`) pixelii de sub strat nu s-ar schimba cand ascundem
+ * elementul, iar un defect real ar parea o alarma falsa; captura l-ar arata acoperit.
+ *
+ * Nu ascundem un strat care contine unul dintre elementele semnalului (`ids`, cu rezervele lor).
+ * Ascunderea: `opacity: 0` (ascunde si copiii care cer `visibility: visible`) si fara tranzitie
+ * (altfel stratul s-ar stinge treptat, in timpul pozelor). Opacitatea nu rearanjeaza pagina.
+ * Cautam si in Shadow DOM (widgeturile de chat stau des acolo). La readucere, cele doua
+ * proprietati revin exact cum erau (iar un atribut style pus doar de noi e scos). Raspuns: cate
+ * straturi am ascuns.
+ */
+export const OVERLAYS_SCRIPT = `(ids, fallbacks, hide) => {
+  ${ID_HELPERS}
+  ${RESOLVE_HELPERS}
+  const PROPS = ["opacity", "transition"];
+  for (const [n, saved, hadStyle] of state.overlays || []) {
+    for (const [prop, value, priority] of saved) {
+      if (value) n.style.setProperty(prop, value, priority);
+      else n.style.removeProperty(prop);
+    }
+    if (!hadStyle && n.getAttribute("style") === "") n.removeAttribute("style");
+  }
+  state.overlays = [];
+  if (!hide) return 0;
+  const targets = ids.map((id, i) => resolve(id, fallbacks && fallbacks[i])).filter(Boolean);
+  const hostOf = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+  const holds = (layer) => targets.some((t) => {
+    for (let n = t; n; n = hostOf(n)) if (n === layer) return true;
+    return false;
+  });
+  const pageHeight = document.documentElement.scrollHeight;
+  const all = [];
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      all.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  if (document.body) walk(document.body);
+  for (const el of all) {
+    const position = getComputedStyle(el).position;
+    const parent = hostOf(el);
+    const pageSticky = position === "sticky" && parent &&
+      parent.getBoundingClientRect().height >= pageHeight * 0.9;
+    if ((position !== "fixed" && !pageSticky) || holds(el)) continue;
+    const saved = PROPS.map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+    state.overlays.push([el, saved, el.hasAttribute("style")]);
+    el.style.setProperty("transition", "none", "important");
+    el.style.setProperty("opacity", "0", "important");
+  }
+  return state.overlays.length;
+}`;
+
+/**
  * Descrierea elementelor dintr-un semnal, dupa numarul lor: selector CSS unic, fragmentul HTML
  * (taiat), inceputul textului si pozitia in pagina, la latimea curenta: a continutului (`box`,
  * ex. randurile de text) si a elementului intreg (`elementBox`, ex. un container prea lat).

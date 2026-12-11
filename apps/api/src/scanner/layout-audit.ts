@@ -38,6 +38,7 @@ import {
   MEASURE_IDS_SCRIPT,
   MEASURE_SCRIPT,
   META_VIEWPORT_SCRIPT,
+  OVERLAYS_SCRIPT,
   REVEAL_SCRIPT,
   SETTLE_SCRIPT,
   SHOWN_SCRIPT,
@@ -821,7 +822,8 @@ function fallbacksFor(ids: number[], described: Map<number, Described>): Fallbac
 
 /**
  * Re-verificarea "la vedere" a unui semnal, la latimea curenta: aduce elementul pe ecran
- * (REVEAL_SCRIPT), il remasoara si, daca defectul ramane, il fotografiaza.
+ * (REVEAL_SCRIPT), il remasoara si, daca defectul ramane, il fotografiaza. Pe durata pozelor,
+ * straturile puse peste pagina (elemente fixe, antet lipit) sunt ascunse (OVERLAYS_SCRIPT).
  *   - 'false-positive': pe ecran elementul e in regula (era un efect la derulare); la o
  *                       suprapunere, unul dintre elemente nu se vede in zona comuna; la un
  *                       continut taiat, partea taiata era goala (verificarea vizuala,
@@ -856,6 +858,34 @@ async function verifyInView(
     `(${MEASURE_IDS_SCRIPT})(${JSON.stringify(measuredIds)}, ${JSON.stringify(fallbacksFor(measuredIds, described))})`,
   )) as Omit<LayoutSnapshot, 'width'>;
   if (stateAt(f, { ...snap, width }) === 'good') return 'false-positive';
+  // Straturile puse peste pagina (banner de cookie-uri, antet fix) pot sta chiar peste element
+  // acum, ca e adus pe ecran: le ascundem pe durata pozelor si a capturii
+  const hideOverlays = (hide: boolean) =>
+    page.evaluate(
+      `(${OVERLAYS_SCRIPT})(${JSON.stringify(ids)}, ${JSON.stringify(fallbacksFor(ids, described))}, ${hide})`,
+    );
+  try {
+    await hideOverlays(true);
+    return await checkAndCapture(page, f, result, described, width, capture, blankPage, snap);
+  } finally {
+    await hideOverlays(false).catch(() => {});
+  }
+}
+
+/**
+ * Partea cu poze a re-verificarii "la vedere" (`verifyInView`), cu straturile de deasupra
+ * paginii ascunse: verificarea vizuala a suprapunerilor si a continutului taiat, apoi captura.
+ */
+async function checkAndCapture(
+  page: Page,
+  f: LayoutFinding,
+  result: LayoutIssueResult,
+  described: Map<number, Described>,
+  width: number,
+  capture: boolean,
+  blankPage: () => Promise<Page>,
+  snap: Omit<LayoutSnapshot, 'width'>,
+): Promise<'false-positive' | 'captured' | 'kept'> {
   // Suprapunerile: se vad si in imagine? (un card opac din fata poate acoperi textul din spate)
   if (f.kind === 'elemente-suprapuse') {
     const region = overlapRegion(snap.elements, f.ids[0]!, f.ids[1]!);

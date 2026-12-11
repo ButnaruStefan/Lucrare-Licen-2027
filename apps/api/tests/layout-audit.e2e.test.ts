@@ -24,10 +24,14 @@
  *      taiate, textul alb taiat dintr-un card inchis (pe fundal alb) si linkul cazut sub meniu sunt; la marginea paginii, spatiile de la capatul
  *      randului nu sunt, un cuvant taiat este; daca pagina se rearanjeaza cand ridicam taierea,
  *      nu decidem; taierea e pusa la loc dupa verificare;
- *  13. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
+ *  13. straturile puse peste pagina (o fereastra aparuta la deschidere, un banner fix de cookie-uri)
+ *      sunt ascunse pe durata pozelor: defectele de sub ele raman, cu captura; antetul lipit pe
+ *      toata pagina si widgetul din Shadow DOM sunt ascunse, panoul lipit doar in sectiunea lui si
+ *      stratul care contine elementul semnalului nu; dupa verificare, totul revine exact;
+ *  14. o pagina al carei script se reface cu intarziere dupa redimensionare (ca un carusel):
  *      verificarea asteapta scriptul si gaseste capetele exacte ale intervalului (503-856 px),
  *      apoi pune la loc functiile paginii;
- *  14. tot fluxul (coada -> worker -> baza de date) cu doar verificarea aspectului: fara axe-core,
+ *  15. tot fluxul (coada -> worker -> baza de date) cu doar verificarea aspectului: fara axe-core,
  *      cu semnalele si capturile lor salvate.
  *
  * Are nevoie de browserul din BROWSER_CHANNEL (implicit Google Chrome instalat).
@@ -45,6 +49,7 @@ import {
   DESCRIBE_SCRIPT,
   MAX_ELEMENTS,
   MEASURE_SCRIPT,
+  OVERLAYS_SCRIPT,
   TIMERS_FREEZE_SCRIPT,
   TIMERS_INSTALL_SCRIPT,
   TIMERS_RESTORE_SCRIPT,
@@ -717,6 +722,111 @@ describe('verificarea vizuala a continutului taiat (metoda VERVE, adaptata)', ()
     expect(await page.evaluate(`document.querySelector("#c").getAttribute("style")`)).toBe(
       'color: #000',
     );
+  }, 30_000);
+});
+
+describe('straturi peste pagina (banner de cookie-uri, fereastra la deschidere)', () => {
+  // Re-verificarea aduce elementul in mijlocul ecranului; o fereastra cat tot ecranul il acopera
+  // oricum. Fara ascunderea ei, pozele cu si fara link ar fi identice, iar verificarea vizuala ar
+  // lua defectul real drept alarma falsa.
+  /** Meniul cu inaltime fixa care isi pierde linkul "Contact", la mijlocul paginii. */
+  const MENU = `<div style="height: 1500px">Început</div>
+      <nav id="meniu"><a href="#">Acasă</a><a href="#">Despre primărie</a><a href="#">Servicii publice</a>
+        <a href="#">Anunțuri și licitații</a><a id="ultim" href="#">Contact</a></nav>
+      <div style="height: 1500px">Sfârșit</div>`;
+  const STYLE = `#meniu { height: 40px; overflow: hidden; display: flex; flex-wrap: wrap; gap: 0 24px; padding: 8px; }
+        .strat { position: fixed; inset: 0; background: #fff; z-index: 1000; }`;
+
+  /** Defectul real (linkul taiat) e raportat, cu captura? */
+  function cutLink(result: LayoutAuditResult) {
+    return result.issues.find(
+      (i) => i.kind === 'iese-din-container' && i.elements.some((e) => e.selector === '#ultim'),
+    );
+  }
+
+  it('fereastra aparuta la deschidere, cu continutul marcat "visibility: visible": defectul ramane, cu captura', async () => {
+    // Ascunderea prin visibility a ferestrei nu ascunde un copil care cere singur "visible"
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>${STYLE} .dialog { visibility: visible; position: absolute; inset: 0; background: #fff; }</style>
+      </head><body>${MENU}
+      <div id="fereastra" class="strat" style="opacity: 0.98"><div class="dialog">Abonează-te la newsletter</div></div>
+      </body></html>`);
+
+    expect(cutLink(result)?.image).toBeTruthy();
+    // Fereastra e pusa la loc
+    expect(await page.evaluate(`document.querySelector("#fereastra").style.opacity`)).toBe('0.98');
+    expect(
+      await page.evaluate(`getComputedStyle(document.querySelector("#fereastra")).opacity`),
+    ).toBe('0.98');
+  }, 60_000);
+
+  it('stratul care apare abia la derulare: defectul ramane, cu captura', async () => {
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>${STYLE} #promo { display: none; } #promo.strat { display: block; }</style>
+      </head><body>${MENU}
+      <div id="promo">Descarcă aplicația noastră</div>
+      <script>
+        addEventListener('scroll', () => document.getElementById('promo').classList.toggle('strat', scrollY > 100));
+      </script></body></html>`);
+
+    expect(cutLink(result)?.image).toBeTruthy();
+  }, 60_000);
+
+  it('stratul din Shadow DOM (ex. un widget de chat sau de cookie-uri): defectul ramane, cu captura', async () => {
+    const result = await audit(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>${STYLE}</style></head><body>${MENU}
+      <div id="gazda"></div>
+      <script>
+        document.getElementById('gazda').attachShadow({ mode: 'open' }).innerHTML =
+          '<style>div { position: fixed; inset: 0; background: #fff; }</style><div>Folosim cookie-uri</div>';
+      </script></body></html>`);
+
+    expect(cutLink(result)?.image).toBeTruthy();
+  }, 60_000);
+
+  it('ascunde elementele fixe si antetul lipit pe toata pagina; lasa panourile din sectiuni si stratul cu elementul', async () => {
+    await page.setContent(`<!doctype html><html lang="ro"><head>${HEAD}
+      <style>
+        #antet { position: sticky; top: 0; height: 50px; }
+        section { height: 300px; }
+        #panou { position: sticky; top: 0; height: 100px; }
+        .spatiu { height: 3000px; }
+        #cookie { position: fixed; bottom: 0; left: 0; right: 0; transition: opacity 2s; }
+        #meniu-fix { position: fixed; top: 0; right: 0; }
+      </style></head><body>
+      <header id="antet">Antet</header>
+      <section><div id="panou">Pas 1</div></section>
+      <div class="spatiu"></div>
+      <div id="cookie" style="opacity: 0.9 !important">Folosim cookie-uri.</div>
+      <div id="gazda"></div>
+      <div id="meniu-fix"><a id="tinta" href="#">Meniu</a></div>
+      <script>
+        const root = document.getElementById('gazda').attachShadow({ mode: 'open' });
+        root.innerHTML =
+          '<style>#chat-strat { position: fixed; bottom: 0; right: 0; }</style><div id="chat-strat">Chat</div>';
+      </script></body></html>`);
+    const run = (hide: boolean) =>
+      page.evaluate(
+        `(${OVERLAYS_SCRIPT})([999999], [{ selector: "#tinta", text: null }], ${hide})`,
+      );
+    const opacity = (code: string) => page.evaluate(`getComputedStyle(${code}).opacity`);
+    const chat = `document.getElementById("gazda").shadowRoot.getElementById("chat-strat")`;
+
+    expect(await run(true)).toBe(3); // antetul, bannerul, chatul
+    expect(await opacity(`document.getElementById("antet")`)).toBe('0');
+    expect(await opacity(`document.getElementById("cookie")`)).toBe('0'); // fara tranzitie
+    expect(await opacity(chat)).toBe('0');
+    expect(await opacity(`document.getElementById("panou")`)).toBe('1');
+    expect(await opacity(`document.getElementById("meniu-fix")`)).toBe('1');
+
+    await run(false);
+    expect(await page.evaluate(`document.getElementById("cookie").getAttribute("style")`)).toBe(
+      'opacity: 0.9 !important;',
+    );
+    expect(await page.evaluate(`document.getElementById("antet").getAttribute("style")`)).toBe(
+      null,
+    );
+    expect(await opacity(chat)).toBe('1');
   }, 30_000);
 });
 
