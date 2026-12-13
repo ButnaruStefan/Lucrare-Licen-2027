@@ -106,19 +106,30 @@ export interface AuditScope {
   pathPrefix: string;
 }
 
+/** Folderul unei adrese: "/ro/acasa/" pentru /ro/acasa/, "/" pentru /ro sau /. */
+function folderOf(url: URL): string {
+  return url.pathname.slice(0, url.pathname.lastIndexOf('/') + 1);
+}
+
 /**
- * Sectiunea auditata pornind de la pagina de start (dupa redirectionari):
- * https://site.ro/ -> tot site-ul; http://localhost:4000/broken/ -> doar /broken/...
+ * Sectiunea auditata: https://site.ro/ -> tot site-ul; http://localhost:4000/broken/ -> doar
+ * /broken/... Site-ul (protocol, domeniu) e cel al paginii de start dupa redirectionari.
+ *
+ * Folderul e cel al adresei scrise de om (`requestedUrl`), daca redirectionarea a ramas pe
+ * acelasi site: https://www.umft.ro/ trimite la /ro/acasa/, dar omul a cerut tot site-ul, nu doar
+ * /ro/acasa/... Daca redirectionarea duce pe alt site, conteaza doar adresa finala.
  */
-export function scopeFor(startUrl: string): AuditScope {
-  const url = new URL(startUrl);
-  const lastSlash = url.pathname.lastIndexOf('/');
+export function scopeFor(finalUrl: string, requestedUrl: string = finalUrl): AuditScope {
+  const url = new URL(finalUrl);
+  const requested = new URL(requestedUrl);
+  const bare = (hostname: string) => hostname.replace(/^www\./, '');
+  const sameSite = bare(requested.hostname) === bare(url.hostname) && requested.port === url.port;
   return {
     protocol: url.protocol,
     hostname: url.hostname,
-    bareHostname: url.hostname.replace(/^www\./, ''),
+    bareHostname: bare(url.hostname),
     port: url.port,
-    pathPrefix: url.pathname.slice(0, lastSlash + 1),
+    pathPrefix: sameSite ? folderOf(requested) : folderOf(url),
   };
 }
 

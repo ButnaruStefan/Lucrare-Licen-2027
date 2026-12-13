@@ -202,6 +202,8 @@ export interface DiscoverOptions {
   maxPages: number;
   /** Samanta pentru alegerea aleatorie (id-ul auditului: aceeasi alegere la fiecare rulare). */
   seed: string;
+  /** Adresa scrisa de om, inainte de redirectionari: da sectiunea auditata (vezi `scopeFor`). */
+  requestedUrl?: string;
 }
 
 /**
@@ -213,7 +215,7 @@ export function buildDiscovery(
   data: CollectedData,
   options: DiscoverOptions,
 ): Discovery {
-  const scope = scopeFor(finalUrl);
+  const scope = scopeFor(finalUrl, options.requestedUrl);
   const robots: RobotsRules = data.robotsText ? parseRobots(data.robotsText) : NO_ROBOTS_RULES;
   const excluded: Partial<Record<ExclusionReason, number>> = {};
   const exclude = (reason: ExclusionReason) => {
@@ -349,5 +351,11 @@ export async function discoverPages(
     },
   );
   if (!opened.ok) return opened;
-  return { ok: true, discovery: buildDiscovery(opened.finalUrl, opened.value, options) };
+  return {
+    ok: true,
+    discovery: buildDiscovery(opened.finalUrl, opened.value, {
+      ...options,
+      requestedUrl: startUrl,
+    }),
+  };
 }

@@ -254,6 +254,27 @@ describe('selectia paginilor', () => {
     expect(audit.pages[1]).toMatchObject({ pageUrl: `${SITE}pagina-ascunsa`, reasons: ['manual'] });
   });
 
+  it('pagina de start redirectionata intr-un folder (/ro/acasa/): se poate alege orice pagina de pe site', async () => {
+    const project = await createProject();
+    const created = await request(app).post(`/api/v1/projects/${project.id}/audits`).send({});
+    const claimed = await claimNextDiscovery(testDb);
+    const final = `${SITE}ro/acasa/`;
+    await saveDiscovery(testDb, claimed!.id, {
+      ...discoveryFixture(),
+      finalUrl: final,
+      pages: [{ ...discoveryFixture().pages[0]!, url: final }],
+    });
+
+    const res = await request(app)
+      .post(`/api/v1/audits/${created.body.id}/selection`)
+      .send({ urls: [final, `${SITE}ro/admitere/`] });
+    expect(res.status).toBe(200);
+    expect(auditSchema.parse(res.body).pages.map((p) => p.pageUrl)).toEqual([
+      final,
+      `${SITE}ro/admitere/`,
+    ]);
+  });
+
   it.each([
     ['https://alt-site.ro/', 'PAGE_NOT_IN_AUDIT'],
     [`${SITE}hotarare.pdf`, 'PAGE_NOT_IN_AUDIT'],

@@ -89,6 +89,27 @@ describe('classifyLink', () => {
     ).toEqual({ kind: 'page', url: 'http://localhost:4000/broken/contact.html' });
   });
 
+  it('dupa o redirectionare pe acelasi site, sectiunea e cea ceruta de om, nu folderul paginii finale', () => {
+    // https://www.umft.ro/ trimite la /ro/acasa/: omul a cerut tot site-ul
+    const umft = scopeFor('https://www.umft.ro/ro/acasa/', 'https://www.umft.ro/');
+    expect(scopeLabel(umft)).toBe('https://www.umft.ro/');
+    expect(
+      classifyLink('https://www.umft.ro/ro/admitere/', umft, 'https://www.umft.ro/ro/acasa/').kind,
+    ).toBe('page');
+    // http, fara www -> https cu www (unatc.ro): acelasi site, tot site-ul
+    expect(scopeLabel(scopeFor('https://unatc.ro/devunatc/', 'http://www.unatc.ro/'))).toBe(
+      'https://unatc.ro/',
+    );
+    // Omul a cerut doar o sectiune: ramane sectiunea
+    expect(scopeLabel(scopeFor('https://www.ulbsibiu.ro/ro/', 'https://www.ulbsibiu.ro/ro/'))).toBe(
+      'https://www.ulbsibiu.ro/ro/',
+    );
+    // Redirectionare spre alt site: conteaza doar adresa finala
+    expect(scopeLabel(scopeFor('https://alt-site.ro/sectiune/pagina', 'https://site.ro/'))).toBe(
+      'https://alt-site.ro/sectiune/',
+    );
+  });
+
   it('/pagina si /pagina/ au aceeasi cheie (nu apar de doua ori)', () => {
     expect(dedupeKey('https://a.ro/pagina/')).toBe(dedupeKey('https://a.ro/pagina'));
     expect(dedupeKey('https://a.ro/')).toBe('https://a.ro/');
@@ -233,6 +254,33 @@ describe('proposeSample', () => {
 });
 
 describe('buildDiscovery', () => {
+  it('pagina de start redirectionata intr-un folder: paginile din tot site-ul sunt candidate', () => {
+    const final = 'https://www.umft.ro/ro/acasa/';
+    const link = (href: string) => ({ href, text: href, region: 'nav' as const, section: null });
+    const pages = (requestedUrl?: string) =>
+      buildDiscovery(
+        final,
+        {
+          links: [
+            link('https://www.umft.ro/ro/admitere/'),
+            link('https://www.umft.ro/ro/contact/'),
+          ],
+          robotsText: null,
+          sitemapLocs: [],
+          sitemapFound: false,
+        },
+        { maxPages: 10, seed: 'audit', requestedUrl },
+      ).pages.map((p) => p.url);
+
+    expect(pages('https://www.umft.ro/')).toEqual([
+      final,
+      'https://www.umft.ro/ro/admitere/',
+      'https://www.umft.ro/ro/contact/',
+    ]);
+    // Fara adresa ceruta (ca inainte): doar pagina de start
+    expect(pages()).toEqual([final]);
+  });
+
   it('clasifica linkurile, marcheaza paginile din robots.txt, adauga sitemap-ul si propune esantionul', () => {
     const discovery = buildDiscovery(
       START,

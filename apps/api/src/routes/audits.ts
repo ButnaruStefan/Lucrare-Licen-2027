@@ -329,7 +329,7 @@ export function auditsRouter({
       );
     }
     // Aceleasi reguli ca la selectie: din sectiunea auditata, nu un document
-    const scope = scopeFor(discovery.finalUrl);
+    const scope = scopeFor(discovery.finalUrl, row.startUrl);
     const result = classifyLink(input.url, scope, discovery.finalUrl);
     if (result.kind !== 'page') {
       const message =
@@ -361,7 +361,7 @@ export function auditsRouter({
     }
 
     // Fiecare pagina trebuie sa fie din sectiunea auditata si sa treaca de paznic
-    const scope = scopeFor(discovery.finalUrl);
+    const scope = scopeFor(discovery.finalUrl, row.startUrl);
     const known = new Map(discovery.pages.map((p) => [dedupeKey(p.url), p]));
     const chosen: string[] = [];
     const seen = new Set<string>();
