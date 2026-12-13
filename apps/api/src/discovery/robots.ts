@@ -10,6 +10,10 @@
  *   - la conflict castiga regula cea mai lunga (cea mai precisa); la egalitate, Allow;
  *   - "*" inseamna orice sir de caractere, iar "$" la final inseamna "aici se termina adresa".
  *
+ * Crawl-delay (cate secunde intre doua cereri) nu e in RFC 9309, dar multe site-uri il scriu; il
+ * citim pentru studiul empiric, care il respecta: din grupul nostru (sau "*") ori, daca e scris
+ * inaintea oricarui grup, pentru toti.
+ *
  * robots.txt NU e un mecanism de securitate sau de autorizare: il respectam din politete.
  */
 
@@ -27,6 +31,8 @@ export interface RobotsRules {
   disallowCount: number;
   /** Adresele sitemap-urilor declarate. */
   sitemaps: string[];
+  /** Cate secunde cere site-ul intre doua cereri (Crawl-delay); null = nu cere. */
+  crawlDelay: number | null;
   /** True daca adresa (cale + parametri, ex. "/admin?x=1") poate fi vizitata. */
   isAllowed(pathAndQuery: string): boolean;
 }
@@ -43,8 +49,14 @@ function toRegex(pattern: string): RegExp {
 export function parseRobots(text: string, userAgent = ROBOTS_USER_AGENT): RobotsRules {
   const sitemaps: string[] = [];
   /** Grupurile: agentii carora li se aplica si regulile lor. */
-  const groups: Array<{ agents: string[]; rules: Rule[] }> = [];
-  let current: { agents: string[]; rules: Rule[] } | null = null;
+  const groups: Array<{ agents: string[]; rules: Rule[]; delay: number | null }> = [];
+  let current: { agents: string[]; rules: Rule[]; delay: number | null } | null = null;
+  /** Crawl-delay scris inaintea oricarui grup: pentru toti. */
+  let globalDelay: number | null = null;
+  const seconds = (value: string) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
   let lastWasAgent = false;
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -61,7 +73,7 @@ export function parseRobots(text: string, userAgent = ROBOTS_USER_AGENT): Robots
     if (field === 'user-agent') {
       // Mai multe randuri User-agent la rand formeaza acelasi grup
       if (!current || !lastWasAgent) {
-        current = { agents: [], rules: [] };
+        current = { agents: [], rules: [], delay: null };
         groups.push(current);
       }
       current.agents.push(value.toLowerCase());
@@ -69,6 +81,11 @@ export function parseRobots(text: string, userAgent = ROBOTS_USER_AGENT): Robots
       continue;
     }
     lastWasAgent = false;
+    if (field === 'crawl-delay') {
+      if (current) current.delay = seconds(value);
+      else globalDelay = seconds(value);
+      continue;
+    }
     if (!current) continue;
     if (field === 'allow' || field === 'disallow') {
       // "Disallow:" gol inseamna "nimic interzis"
@@ -81,9 +98,11 @@ export function parseRobots(text: string, userAgent = ROBOTS_USER_AGENT): Robots
   const own = groups.filter((g) => g.agents.some((a) => a !== '*' && name.includes(a)));
   const chosen = own.length > 0 ? own : groups.filter((g) => g.agents.includes('*'));
   const rules = chosen.flatMap((g) => g.rules);
+  const delays = chosen.map((g) => g.delay).filter((d): d is number => d !== null);
 
   return {
     sitemaps,
+    crawlDelay: delays.length > 0 ? Math.max(...delays) : globalDelay,
     disallowCount: rules.filter((r) => !r.allow).length,
     isAllowed(pathAndQuery: string) {
       let best: Rule | null = null;
@@ -105,6 +124,7 @@ export function parseRobots(text: string, userAgent = ROBOTS_USER_AGENT): Robots
 /** Lipsa fisierului robots.txt inseamna ca nu exista restrictii. */
 export const NO_ROBOTS_RULES: RobotsRules = {
   sitemaps: [],
+  crawlDelay: null,
   disallowCount: 0,
   isAllowed: () => true,
 };

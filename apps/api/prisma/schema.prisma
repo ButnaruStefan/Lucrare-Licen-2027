@@ -230,6 +230,7 @@ model ScanLayout {
   durationMs   Int           @map("duration_ms") // cat a durat verificarea
   partial      Boolean       @default(false) // oprita la limita de timp, inainte de toate latimile
   truncated    Boolean       @default(false) // pagina avea mai multe elemente decat masuram: restul nu a fost verificat
+  rotations    Int           @default(0) // cate pozitii noi a aratat continutul care se schimba singur (ex. un carusel)
   error        String? // de ce nu s-a putut face verificarea (null = s-a facut)
   createdAt    DateTime      @default(now()) @map("created_at")
   issues       LayoutIssue[]

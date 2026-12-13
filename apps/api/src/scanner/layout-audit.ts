@@ -122,6 +122,11 @@ export interface LayoutAuditResult {
   partial: boolean;
   /** Pagina avea mai multe elemente decat MAX_ELEMENTS (la cel putin o latime): restul nu e verificat. */
   truncated: boolean;
+  /**
+   * Cate pozitii noi a aratat continutul care se schimba singur (caruselele), la rotire; 0 = nimic
+   * nu s-a schimbat (fara timere oprite sau timere care nu misca nimic vizibil).
+   */
+  rotations: number;
   issues: LayoutIssueResult[];
 }
 
@@ -196,9 +201,10 @@ export async function auditLayout(
       Date.now() + (options.revealBudgetMs ?? REVEAL_BUDGET_MS),
     );
     let issues = kept.map((k) => k.result);
+    let rotations = 0;
     // Caruselele: pozitiile urmatoare (doar daca verificarea de baza s-a facut complet)
     if (!partial && snapshots.length > 0) {
-      const rotations = await auditRotations(page, {
+      const rotated = await auditRotations(page, {
         base: snapshots,
         medias,
         metaViewport,
@@ -207,20 +213,21 @@ export async function auditLayout(
         reported: kept,
         screenshots: maxScreenshots - issues.filter((i) => i.image).length,
       });
-      issues = [...issues.filter((i) => !rotations.dropped.has(i)), ...rotations.found];
+      issues = [...issues.filter((i) => !rotated.dropped.has(i)), ...rotated.found];
+      rotations = rotated.positions;
       // Capturile lipsa (elementul nu se vedea): caruselul rotit pana cand elementul apare
       const waiting = kept.filter(
         (k) =>
           !k.result.image &&
           k.result.details.captureSkipped === 'not-visible' &&
-          !rotations.dropped.has(k.result),
+          !rotated.dropped.has(k.result),
       );
       const hidden = await captureHidden(
         page,
         waiting,
         resize,
         maxScreenshots - issues.filter((i) => i.image).length,
-        rotations.rotated,
+        rotated.rotated,
       );
       issues = issues.filter((i) => !hidden.has(i));
     }
@@ -231,6 +238,7 @@ export async function auditLayout(
       durationMs: Date.now() - started,
       partial,
       truncated: snapshots.some((s) => s.truncated),
+      rotations,
       issues,
     };
   } finally {
@@ -550,7 +558,14 @@ interface RotationContext {
 async function auditRotations(
   page: Page,
   ctx: RotationContext,
-): Promise<{ found: LayoutIssueResult[]; dropped: Set<LayoutIssueResult>; rotated: number }> {
+): Promise<{
+  found: LayoutIssueResult[];
+  dropped: Set<LayoutIssueResult>;
+  /** De cate ori au rulat timerele oprite (si cand nu au miscat nimic). */
+  rotated: number;
+  /** Cate pozitii noi (diferite de cele vazute) au aparut. */
+  positions: number;
+}> {
   const deadline = Date.now() + ROTATION_BUDGET_MS;
   // De cate ori am rotit caruselele (rotirea tintita continua numaratoarea)
   let rotated = 0;
@@ -662,7 +677,7 @@ async function auditRotations(
       found.push(result);
     }
   }
-  return { found, dropped, rotated };
+  return { found, dropped, rotated, positions: positions.size - 1 };
 }
 
 /**

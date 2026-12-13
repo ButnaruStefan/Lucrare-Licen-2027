@@ -134,6 +134,20 @@ Sitemap: https://www.primarie.ro/sitemap.xml
     expect(own.isAllowed('/anunturi')).toBe(true);
     expect(own.isAllowed('/privat/x')).toBe(false);
   });
+
+  it('citeste Crawl-delay: din grupul care ni se aplica sau, scris inaintea grupurilor, pentru toti', () => {
+    expect(robots.crawlDelay).toBeNull();
+    // Ca pe uvt.ro: pentru toti
+    expect(parseRobots('User-agent: *\nCrawl-delay: 10\nDisallow: /wp-admin/').crawlDelay).toBe(10);
+    // Ca pe unatc.ro: inaintea oricarui grup
+    expect(parseRobots('Crawl-delay: 20\nUser-agent: *\nDisallow: /x/').crawlDelay).toBe(20);
+    // Ca pe uauim.ro: doar pentru bingbot, nu ne priveste
+    expect(
+      parseRobots('User-agent: bingbot\nCrawl-delay: 20\n\nUser-agent: *\nDisallow: /x/')
+        .crawlDelay,
+    ).toBeNull();
+    expect(parseRobots('User-agent: *\nCrawl-delay: abc').crawlDelay).toBeNull();
+  });
 });
 
 describe('parseSitemap', () => {

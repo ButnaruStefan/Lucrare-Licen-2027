@@ -8,6 +8,7 @@
     "start": "tsx src/index.ts",
     "dev:worker": "tsx watch src/worker.ts",
     "worker": "tsx src/worker.ts",
+    "studiu": "tsx src/study.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "prisma generate",

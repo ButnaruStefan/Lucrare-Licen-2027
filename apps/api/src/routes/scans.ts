@@ -332,6 +332,7 @@ export function scansRouter({ db, guardOptions, scanTimeoutMs }: ScansDeps): Rou
       durationMs: layout.durationMs,
       partial: layout.partial,
       truncated: layout.truncated,
+      rotations: layout.rotations,
       error: layout.error,
       issues: issues
         .filter((i) => (LAYOUT_ISSUE_KINDS as readonly string[]).includes(i.kind))

@@ -129,6 +129,7 @@ export const LAYOUT: ScanLayout = scanLayoutSchema.parse({
   durationMs: 6400,
   partial: false,
   truncated: false,
+  rotations: 0,
   error: null,
   issues: [
     {

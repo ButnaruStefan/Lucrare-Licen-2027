@@ -1,0 +1,357 @@
+/**
+ * Studiul empiric: auditul automat al unei liste de site-uri (ex. universitatile din Romania).
+ *
+ * Folosit de `src/study.ts` (comanda `npm run studiu`). Logica sta aici, separat de HTTP, ca sa
+ * poata fi testata cu un API simulat (`StudyApi`).
+ *
+ * Pentru fiecare site din lista:
+ *   1. citeste robots.txt cu numele nostru; daca pagina de start e interzisa, site-ul e sarit;
+ *   2. creeaza proiectul (sau il refoloseste, daca exista deja) si porneste un audit cu
+ *      accesibilitate + aspect, cel mult `maxPages` pagini (pagina de start inclusa);
+ *   3. alege paginile propuse automat si permise de robots.txt;
+ *   4. asteapta sa se termine scanarile si salveaza starea dupa fiecare site (se poate relua).
+ *
+ * Crawl-delay (pauza ceruta de site, in secunde) e respectat intre doua incarcari de pagina:
+ * dupa descoperire asteptam pauza; daca site-ul cere o pauza mai mare decat cea a workerului,
+ * auditul scaneaza doar pagina de start, iar restul paginilor sunt scanate pe rand, cu pauza.
+ *
+ * Etapa a doua (repetarile): fiecare pagina pe care scannerul a rotit continut care se schimba
+ * singur (ex. un carusel) e scanata inca de `repeats` ori, ca sa vedem cat variaza rezultatul.
+ */
+import { NO_ROBOTS_RULES, parseRobots, type RobotsRules } from '../discovery/robots';
+
+/** Un site din lista studiului. */
+export interface StudySite {
+  /** Codul din lista oficiala (ex. "U.01."). */
+  code: string;
+  name: string;
+  url: string;
+}
+
+/** Ce stim despre o scanare a studiului. */
+export interface StudyScan {
+  scanId: string;
+  pageUrl: string;
+  status: 'completed' | 'failed';
+  /** Cate rotiri de continut a facut verificarea aspectului (null = fara aspect). */
+  rotations: number | null;
+  /** Pentru repetari: scanarea originala. */
+  repeatOf?: string;
+}
+
+export type SiteOutcome =
+  | { status: 'done'; projectId: string; auditId: string; crawlDelay: number | null }
+  | { status: 'skipped'; reason: string }
+  | { status: 'failed'; reason: string };
+
+/** Rezultatul pentru un site, salvat in fisierul de stare. */
+export type SiteResult = SiteOutcome & {
+  code: string;
+  url: string;
+  finishedAt: string;
+  scans: StudyScan[];
+};
+
+export interface StudyState {
+  sites: Record<string, SiteResult>;
+  /** Repetarile facute, dupa id-ul scanarii originale. */
+  repeats: Record<string, StudyScan[]>;
+}
+
+export const emptyState = (): StudyState => ({ sites: {}, repeats: {} });
+
+/** Ce raspunde serverul nostru (doar campurile folosite de studiu). */
+export interface StudyAuditView {
+  status: string;
+  errorMessage: string | null;
+  pages: Array<{ scanId: string; pageUrl: string; status: string }>;
+  discovery: {
+    pages: Array<{ url: string; proposed: boolean; robotsBlocked: boolean }>;
+  } | null;
+}
+
+export interface StudyScanView {
+  status: string;
+}
+
+/** API-ul W4A, vazut de studiu. Implementarea reala e in `http-api.ts`. */
+export interface StudyApi {
+  /** Creeaza proiectul sau, daca exista deja pentru site, returneaza id-ul celui existent. */
+  ensureProject(name: string, baseUrl: string): Promise<string>;
+  startAudit(projectId: string, startUrl: string, maxPages: number): Promise<string>;
+  getAudit(auditId: string): Promise<StudyAuditView>;
+  selectPages(auditId: string, urls: string[]): Promise<void>;
+  startScan(projectId: string, pageUrl: string): Promise<string>;
+  getScan(scanId: string): Promise<StudyScanView>;
+  /** Numarul de rotiri din verificarea aspectului; null daca nu exista. */
+  getRotations(scanId: string): Promise<number | null>;
+  /** Textul robots.txt: string, null = lipsa (404, pagina HTML), 'error' = nu s-a putut citi. */
+  fetchRobots(origin: string): Promise<string | null | 'error'>;
+}
+
+export interface StudyOptions {
+  /** Cate pagini pe site, cu pagina de start. */
+  maxPages: number;
+  /** Cate repetari pentru paginile cu continut rotit. */
+  repeats: number;
+  /** Pauza workerului intre doua pagini (secunde): sub ea nu e nevoie de pauza in plus. */
+  workerPauseSec: number;
+  /** Pauza folosita daca robots.txt nu poate fi citit (prudenta). */
+  unknownDelaySec: number;
+  /** Cat asteptam o etapa (descoperire, scanari) inainte sa renuntam. */
+  timeoutMs: number;
+  pollMs: number;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  log: (message: string) => void;
+}
+
+export const DEFAULT_STUDY_OPTIONS: Omit<StudyOptions, 'sleep' | 'now' | 'log'> = {
+  maxPages: 6,
+  repeats: 2,
+  workerPauseSec: 1,
+  unknownDelaySec: 10,
+  timeoutMs: 20 * 60_000,
+  pollMs: 3_000,
+};
+
+class StudyTimeoutError extends Error {}
+
+/** Cate citiri esuate la rand tolereaza asteptarea (ex. serverul W4A tocmai reporneste). */
+const MAX_READ_ERRORS = 5;
+
+/**
+ * Asteapta pana cand `read` intoarce o valoare (nu undefined), cel mult `timeoutMs`.
+ * O citire esuata (eroare de retea) e reincercata; dupa `MAX_READ_ERRORS` la rand, renuntam.
+ */
+async function waitFor<T>(
+  read: () => Promise<T | undefined>,
+  what: string,
+  opts: StudyOptions,
+): Promise<T> {
+  const deadline = opts.now() + opts.timeoutMs;
+  let errors = 0;
+  for (;;) {
+    let value: T | undefined;
+    try {
+      value = await read();
+      errors = 0;
+    } catch (err) {
+      if (++errors >= MAX_READ_ERRORS) throw err;
+    }
+    if (value !== undefined) return value;
+    if (opts.now() >= deadline) throw new StudyTimeoutError(`timp depasit: ${what}`);
+    await opts.sleep(opts.pollMs);
+  }
+}
+
+/** Asteapta terminarea unei scanari separate si citeste rotirile. */
+async function waitScan(
+  api: StudyApi,
+  scanId: string,
+  pageUrl: string,
+  opts: StudyOptions,
+): Promise<StudyScan> {
+  const status = await waitFor(
+    async () => {
+      const scan = await api.getScan(scanId);
+      return scan.status === 'completed' || scan.status === 'failed' ? scan.status : undefined;
+    },
+    `scanarea ${pageUrl}`,
+    opts,
+  );
+  const rotations = status === 'completed' ? await api.getRotations(scanId) : null;
+  return { scanId, pageUrl, status, rotations };
+}
+
+/** Regulile robots.txt si pauza de respectat pentru un site. */
+async function readRobots(
+  api: StudyApi,
+  origin: string,
+  opts: StudyOptions,
+): Promise<{ rules: RobotsRules; delay: number | null }> {
+  const text = await api.fetchRobots(origin);
+  if (text === 'error') return { rules: NO_ROBOTS_RULES, delay: opts.unknownDelaySec };
+  const rules = text === null ? NO_ROBOTS_RULES : parseRobots(text);
+  return { rules, delay: rules.crawlDelay };
+}
+
+/** Auditul unui site. Nu arunca: orice problema devine un rezultat 'failed'. */
+export async function runSite(
+  api: StudyApi,
+  site: StudySite,
+  opts: StudyOptions,
+): Promise<SiteResult> {
+  const base = { code: site.code, url: site.url };
+  const finish = (outcome: SiteOutcome, scans: StudyScan[] = []): SiteResult => ({
+    ...outcome,
+    ...base,
+    finishedAt: new Date(opts.now()).toISOString(),
+    scans,
+  });
+
+  try {
+    const start = new URL(site.url);
+    const { rules, delay } = await readRobots(api, start.origin, opts);
+    if (!rules.isAllowed(`${start.pathname}${start.search}`)) {
+      return finish({ status: 'skipped', reason: 'robots.txt interzice pagina de start' });
+    }
+    const pauseMs = Math.max(delay ?? 0, 0) * 1000;
+    const slow = (delay ?? 0) > opts.workerPauseSec;
+
+    const projectId = await api.ensureProject(site.name, site.url);
+    const auditId = await api.startAudit(projectId, site.url, opts.maxPages);
+    opts.log(`${site.code} audit ${auditId}: descoperire`);
+
+    const discovered = await waitFor(
+      async () => {
+        const audit = await api.getAudit(auditId);
+        if (audit.status === 'failed') return audit;
+        return audit.status === 'awaiting_selection' ? audit : undefined;
+      },
+      'descoperirea paginilor',
+      opts,
+    );
+    if (discovered.status === 'failed' || !discovered.discovery) {
+      return finish({
+        status: 'failed',
+        reason: discovered.errorMessage ?? 'descoperirea a esuat',
+      });
+    }
+
+    const urls = discovered.discovery.pages
+      .filter((p) => p.proposed && !p.robotsBlocked)
+      .map((p) => p.url);
+    if (urls.length === 0) {
+      return finish({ status: 'failed', reason: 'nicio pagina propusa' });
+    }
+
+    // Descoperirea a incarcat deja pagina de start: pauza ceruta de site inainte de scanari.
+    if (pauseMs > 0) await opts.sleep(pauseMs);
+    const rest = slow ? urls.slice(1) : [];
+    await api.selectPages(auditId, slow ? urls.slice(0, 1) : urls);
+    opts.log(`${site.code}: ${urls.length} pagini${slow ? `, cate una la ${delay} s` : ''}`);
+
+    const done = await waitFor(
+      async () => {
+        const audit = await api.getAudit(auditId);
+        return audit.status === 'completed' || audit.status === 'failed' ? audit : undefined;
+      },
+      'scanarea paginilor',
+      opts,
+    );
+    const scans: StudyScan[] = [];
+    for (const page of done.pages) {
+      const status = page.status === 'completed' ? 'completed' : 'failed';
+      const rotations = status === 'completed' ? await api.getRotations(page.scanId) : null;
+      scans.push({ scanId: page.scanId, pageUrl: page.pageUrl, status, rotations });
+    }
+
+    // Site-urile cu pauza mare: restul paginilor, pe rand, cu pauza intre ele.
+    for (const pageUrl of rest) {
+      await opts.sleep(pauseMs);
+      const scanId = await api.startScan(projectId, pageUrl);
+      scans.push(await waitScan(api, scanId, pageUrl, opts));
+    }
+
+    return finish({ status: 'done', projectId, auditId, crawlDelay: delay }, scans);
+  } catch (err) {
+    return finish({ status: 'failed', reason: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * Repetarile: fiecare pagina scanata cu succes si cu continut rotit (rotations > 0) e scanata
+ * inca o data, pana la `repeats` ori. Pe acelasi site, scanarile sunt despartite de pauza
+ * ceruta de site. Starea e actualizata (si salvata prin `save`) dupa fiecare scanare.
+ */
+export async function runRepeats(
+  api: StudyApi,
+  state: StudyState,
+  opts: StudyOptions,
+  save: (state: StudyState) => Promise<void>,
+): Promise<void> {
+  for (const site of Object.values(state.sites)) {
+    if (site.status !== 'done') continue;
+    const pauseMs = Math.max(site.crawlDelay ?? 0, opts.workerPauseSec) * 1000;
+    for (const scan of site.scans) {
+      if (scan.status !== 'completed' || !scan.rotations) continue;
+      const repeats = (state.repeats[scan.scanId] ??= []);
+      while (repeats.length < opts.repeats) {
+        await opts.sleep(pauseMs);
+        let result: StudyScan;
+        try {
+          const scanId = await api.startScan(site.projectId, scan.pageUrl);
+          result = await waitScan(api, scanId, scan.pageUrl, opts);
+        } catch (err) {
+          opts.log(`${site.code} repetare ${scan.pageUrl}: ${String(err)}`);
+          break;
+        }
+        repeats.push({ ...result, repeatOf: scan.scanId });
+        opts.log(`${site.code} repetare ${repeats.length}/${opts.repeats}: ${scan.pageUrl}`);
+        await save(state);
+      }
+    }
+  }
+}
+
+/**
+ * Dupa atatea site-uri noi esuate la rand, studiul se opreste: cel mai probabil a cazut
+ * conexiunea la internet sau serverul W4A, iar restul listei ar fi marcat degeaba ca esuat.
+ */
+export const MAX_FAILED_IN_ROW = 3;
+
+/**
+ * Studiul complet: site-urile netratate inca, apoi repetarile. Intoarce `stopped: true` daca s-a
+ * oprit dupa MAX_FAILED_IN_ROW esecuri la rand (se numara doar site-urile care n-au mai esuat
+ * inainte: un site care esueaza mereu, reincercat la reluare, nu opreste studiul).
+ */
+export async function runStudy(
+  api: StudyApi,
+  sites: StudySite[],
+  state: StudyState,
+  opts: StudyOptions,
+  save: (state: StudyState) => Promise<void>,
+): Promise<{ state: StudyState; stopped: boolean }> {
+  let failedInRow = 0;
+  for (const site of sites) {
+    const previous = state.sites[site.code];
+    if (previous && previous.status !== 'failed') continue;
+    opts.log(`${site.code} ${site.url}`);
+    const result = await runSite(api, site, opts);
+    state.sites[site.code] = result;
+    opts.log(
+      `${site.code}: ${result.status}${'reason' in result ? ` (${result.reason})` : ''}, ${result.scans.length} scanari`,
+    );
+    await save(state);
+    if (result.status !== 'failed') failedInRow = 0;
+    else if (!previous) failedInRow++;
+    if (failedInRow >= MAX_FAILED_IN_ROW) {
+      opts.log(
+        `Oprit: ${failedInRow} site-uri esuate la rand. Verifica internetul si serverul W4A, apoi reia comanda.`,
+      );
+      return { state, stopped: true };
+    }
+  }
+  await runRepeats(api, state, opts, save);
+  return { state, stopped: false };
+}
+
+/**
+ * Citeste lista de site-uri dintr-un fisier JSON: [{ code, name, url }, ...].
+ * Intrarile cu `"exclude": true` sunt sarite (ex. un server care ne refuza).
+ */
+export function parseSiteList(json: string): StudySite[] {
+  const data: unknown = JSON.parse(json);
+  if (!Array.isArray(data)) throw new Error('Lista trebuie sa fie un tablou JSON.');
+  return data
+    .filter((item) => !(item as { exclude?: boolean }).exclude)
+    .map((item, i) => {
+      const { code, name, url } = item as Partial<StudySite>;
+      if (typeof code !== 'string' || typeof name !== 'string' || typeof url !== 'string') {
+        throw new Error(`Intrarea ${i + 1} trebuie sa aiba code, name si url.`);
+      }
+      new URL(url); // arunca pentru o adresa invalida
+      return { code, name, url };
+    });
+}

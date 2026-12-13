@@ -437,11 +437,31 @@ describe('efecte la derulare si carusele', () => {
     // Apare dupa prima rotire si are captura (cardul era pe ecran atunci)
     expect(cut[0]!.details.rotation).toBe(1);
     expect(cut[0]!.image).not.toBeNull();
+    // Doua pozitii noi (cardurile 2 si 3); a treia rotire revine la primul card
+    expect(result.rotations).toBe(2);
     // Rotirile noastre au facut un ciclu complet (ne-am oprit cand a revenit la inceput)
     expect(await page.evaluate('document.querySelector(".slide.activ").textContent.trim()')).toBe(
       'Primul card',
     );
   }, 90_000);
+
+  it('un timer lung care nu misca nimic pe pagina nu e numarat ca rotire', async () => {
+    await context.addInitScript(TIMERS_INSTALL_SCRIPT);
+    await page.route('http://timer.test/', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html lang="ro"><head>${HEAD}</head><body>
+      <p>Pagina fara carusel</p>
+      <script>
+        window.__bataie = 0;
+        setInterval(() => window.__bataie++, 2000);
+      </script></body></html>`,
+      }),
+    );
+    await page.goto('http://timer.test/');
+    const result = await auditLayout(page);
+    expect(result.rotations).toBe(0);
+  }, 60_000);
 
   it('caruselul care sare la alt card la redimensionare: rotirea tintita aduce cardul cu defectul si il fotografiaza', async () => {
     // Ca Owl pe primaria-iasi.ro: cand se schimba numarul de carduri pe ecran (aici sub 500 px),

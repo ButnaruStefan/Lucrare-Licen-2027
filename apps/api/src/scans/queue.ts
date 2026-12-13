@@ -148,6 +148,7 @@ export async function completeScan(db: Database, scanId: string, data: Completed
               durationMs: layout?.durationMs ?? 0,
               partial: layout?.partial ?? false,
               truncated: layout?.truncated ?? false,
+              rotations: layout?.rotations ?? 0,
               error: layout ? null : (data.layout.error ?? 'Verificarea aspectului a eșuat.'),
             },
           });

@@ -128,12 +128,33 @@ in fiecare scanare si pe fiecare pagina a unui audit.
 
 Nu e un crawler: nu merge din link in link, citeste doar pagina de start si sitemap-ul.
 
+## Studiul empiric, pe scurt
+
+`npm run studiu -- --lista <site-uri.json> --stare <rezultate.json>` (cu API-ul si worker-ul
+pornite) auditeaza pe rand o lista de site-uri prin aceleasi rute ca interfata
+(`src/study.ts`, logica in `src/study/`):
+
+1. citeste robots.txt cu numele nostru; daca pagina de start e interzisa, site-ul e sarit;
+2. porneste un audit cu accesibilitate + aspect, cel mult 6 pagini (pagina de start inclusa),
+   si alege paginile propuse automat (doar cele permise de robots.txt);
+3. respecta `Crawl-delay` intre doua incarcari de pagina: dupa descoperire asteapta pauza, iar
+   daca pauza e mai mare decat cea a worker-ului, scaneaza paginile una cate una, cu pauza;
+   daca robots.txt nu poate fi citit, foloseste din prudenta o pauza de 10 s;
+4. la final, fiecare pagina pe care verificarea aspectului a rotit continut care se schimba
+   singur (un carusel: `rotations` > 0 in `scan_layouts`) e scanata inca de 2 ori, ca sa se vada
+   cat variaza rezultatul de la o rulare la alta.
+
+Starea se salveaza dupa fiecare site si fiecare repetare; daca studiul e oprit, aceeasi comanda
+continua de unde a ramas (site-urile esuate sunt reincercate).
+
 ## Continut
 
 | Cale                              | Rol                                                                                                       |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `src/index.ts`                    | Pornirea API-ului: citeste configurarea, conecteaza DB, porneste serverul                                 |
 | `src/worker.ts`                   | Pornirea worker-ului: porneste browserul, preia scanarile din coada si le proceseaza                      |
+| `src/study.ts`                    | Comanda studiului empiric (`npm run studiu`): lista de site-uri, fisierul de stare                        |
+| `src/study/`                      | Logica studiului (`study.ts`, testabila cu un API simulat) si cererile HTTP reale (`http-api.ts`)         |
 | `src/app.ts`                      | Construieste aplicatia Express (middleware + rute). Separat de pornire, pentru teste                      |
 | `src/config/env.ts`               | Valideaza variabilele din `.env` la pornire                                                               |
 | `src/db/prisma.ts`                | Conexiunea la PostgreSQL prin Prisma                                                                      |

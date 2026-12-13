@@ -163,6 +163,13 @@ export const scanLayoutSchema = z.object({
    * latime): am verificat doar primele, in ordinea din pagina; restul nu a fost verificat.
    */
   truncated: z.boolean(),
+  /**
+   * Cate pozitii noi a aratat continutul paginii care se schimba singur (ex. un carusel cu
+   * derulare automata), rotit de verificare ca sa verifice si cardurile ascunse la inceput. 0 =
+   * pagina nu are asa ceva (sau verificarea s-a oprit inainte). Peste 0: rezultatele pot varia
+   * putin intre scanari.
+   */
+  rotations: z.number().int(),
   /** De ce nu s-a putut face verificarea (null = s-a facut). */
   error: z.string().nullable(),
   issues: z.array(layoutIssueSchema),
