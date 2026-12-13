@@ -25,7 +25,7 @@ import {
   BROWSER_CHANNELS,
   type BrowserChannel,
 } from '../src/scanner/browser';
-import { scanPage } from '../src/scanner/page-scan';
+import { metaRefreshTarget, openGuardedPage, scanPage } from '../src/scanner/page-scan';
 import { processScan } from '../src/scans/process-scan';
 import { claimNextScan } from '../src/scans/queue';
 import { resetDatabase, testDb } from './helpers/test-db';
@@ -202,6 +202,30 @@ describe('protectia SSRF in browser', () => {
           return html('<img src="/pixel-redirect" alt="pixel">');
         case '/js-redirect': // pagina care, din JavaScript, trimite browserul spre capcana
           return html(`<script>location.href = '${trapOrigin}/admin';</script>`);
+        case '/meta-refresh': // pagina goala care trimite, din HTML, spre o adresa care
+          // redirectioneaza la randul ei (ca la unatc.ro: http://.../devunatc -> https://...)
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          return res.end(
+            '<!doctype html><html lang="ro"><head><meta http-equiv="refresh" content="0; url=/redirect-safe"><title>Start</title></head><body></body></html>',
+          );
+        case '/js-redirect-safe': // pagina care, din JavaScript, trimite spre o adresa redirectionata
+          return html(
+            `<script>setTimeout(() => { location.href = '/redirect-safe'; }, 100);</script>`,
+          );
+        case '/meta-refresh-capcana': // acelasi lucru, dar spre capcana
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          return res.end(
+            `<!doctype html><html lang="ro"><head><meta http-equiv="refresh" content="0; url=${trapOrigin}/admin"><title>Start</title></head><body></body></html>`,
+          );
+        case '/incarcare': // ecran de incarcare peste toata pagina, care dispare dupa 1 s
+          return html(
+            `<div id="incarcare" style="position:fixed;inset:0;background:#fff;z-index:9"></div>` +
+              `<script>setTimeout(() => document.getElementById('incarcare').remove(), 1000);</script>`,
+          );
+        case '/fereastra': // fereastra care acopera tot ecranul si nu dispare singura
+          return html(
+            `<div id="fereastra" style="position:fixed;inset:0;background:rgba(0,0,0,.5)"></div>`,
+          );
         default: // pagina care incarca o imagine direct din capcana
           return html(`<img src="${trapOrigin}/pixel.png" alt="pixel">`);
       }
@@ -255,6 +279,62 @@ describe('protectia SSRF in browser', () => {
     expect(trapHits).toBe(0);
   }, 30_000);
 
+  it('urmeaza redirectionarea scrisa in HTML (meta refresh), chiar daca serverul redirectioneaza si el', async () => {
+    const outcome = await scanPage(browser, `${attackerOrigin}/meta-refresh`, config, guardFor());
+
+    expect(outcome).toMatchObject({ ok: true, finalUrl: `${attackerOrigin}/pagina-noua` });
+  }, 30_000);
+
+  it('urmeaza o navigare din JavaScript spre o adresa pe care serverul o redirectioneaza', async () => {
+    const outcome = await scanPage(
+      browser,
+      `${attackerOrigin}/js-redirect-safe`,
+      config,
+      guardFor(),
+    );
+
+    expect(outcome).toMatchObject({ ok: true, finalUrl: `${attackerOrigin}/pagina-noua` });
+  }, 30_000);
+
+  it('blocheaza redirectionarea scrisa in HTML spre o adresa interna', async () => {
+    trapHits = 0;
+    const outcome = await scanPage(
+      browser,
+      `${attackerOrigin}/meta-refresh-capcana`,
+      config,
+      guardFor(),
+    );
+
+    expect(outcome).toMatchObject({ ok: false, errorCode: 'UNSAFE_URL' });
+    expect(trapHits).toBe(0);
+  }, 30_000);
+
+  it('asteapta sa dispara ecranul de incarcare pus peste toata pagina', async () => {
+    const outcome = await openGuardedPage(
+      browser,
+      `${attackerOrigin}/incarcare`,
+      config,
+      guardFor(),
+      async ({ page }) => page.evaluate('document.getElementById("incarcare") === null'),
+    );
+
+    expect(outcome).toMatchObject({ ok: true, value: true });
+  }, 30_000);
+
+  it('o fereastra care nu dispare singura nu blocheaza scanarea (cel mult 3 s in plus)', async () => {
+    const started = Date.now();
+    const outcome = await openGuardedPage(
+      browser,
+      `${attackerOrigin}/fereastra`,
+      config,
+      guardFor(),
+      async ({ page }) => page.evaluate('document.getElementById("fereastra") !== null'),
+    );
+
+    expect(outcome).toMatchObject({ ok: true, value: true });
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 30_000);
+
   it('blocheaza o redirectionare facuta din JavaScript spre o adresa interna', async () => {
     trapHits = 0;
     const outcome = await scanPage(browser, `${attackerOrigin}/js-redirect`, config, guardFor());
@@ -262,4 +342,28 @@ describe('protectia SSRF in browser', () => {
     expect(outcome).toMatchObject({ ok: false, errorCode: 'UNSAFE_URL' });
     expect(trapHits).toBe(0);
   }, 30_000);
+});
+
+describe('metaRefreshTarget', () => {
+  const PAGE = 'https://www.unatc.ro/';
+  const meta = (content: string) =>
+    `<html><head><meta http-equiv="refresh" content="${content}"></head></html>`;
+
+  it('gaseste adresa unei redirectionari imediate, relativa sau absoluta', () => {
+    expect(metaRefreshTarget(meta('0; url=http://www.unatc.ro/devunatc'), PAGE)).toBe(
+      'http://www.unatc.ro/devunatc',
+    );
+    expect(metaRefreshTarget(meta('2;URL=/ro/'), PAGE)).toBe('https://www.unatc.ro/ro/');
+    expect(metaRefreshTarget(`<meta content='0; url="/a"' http-equiv='Refresh'>`, PAGE)).toBe(
+      'https://www.unatc.ro/a',
+    );
+  });
+
+  it('ignora reincarcarea periodica, reincarcarea aceleiasi pagini si alte protocoale', () => {
+    expect(metaRefreshTarget(meta('300; url=/alta'), PAGE)).toBeNull();
+    expect(metaRefreshTarget(meta('30'), PAGE)).toBeNull();
+    expect(metaRefreshTarget(meta('0; url=/'), PAGE)).toBeNull();
+    expect(metaRefreshTarget(meta('0; url=javascript:alert(1)'), PAGE)).toBeNull();
+    expect(metaRefreshTarget('<meta name="viewport" content="0; url=/x">', PAGE)).toBeNull();
+  });
 });

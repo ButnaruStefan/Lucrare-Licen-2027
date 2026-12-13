@@ -6,8 +6,10 @@
  *   1. creeaza un "context" de browser nou si izolat (fara cookie-uri sau date de la alte scanari);
  *   2. intercepteaza FIECARE cerere a paginii si o lasa sa treaca doar daca paznicul adreselor
  *      o accepta (protectie SSRF). Redirectionarile sunt urmate de noi, pas cu pas, ca fiecare
- *      adresa noua sa fie verificata (browserul, lasat singur, le-ar urma fara verificare);
- *   3. incarca pagina cu limita de timp, asteapta sa se stabilizeze;
+ *      adresa noua sa fie verificata (browserul, lasat singur, le-ar urma fara verificare).
+ *      La fel si redirectionarea scrisa in HTML (`<meta http-equiv="refresh">`);
+ *   3. incarca pagina cu limita de timp, asteapta sa se stabilizeze si sa dispara ecranul de
+ *      incarcare pus de unele site-uri peste toata pagina (cel mult LOADER_WAIT_MS);
  *   4. ofera pagina incarcata functiei primite. Scannerul ruleaza ce a cerut utilizatorul:
  *      - accesibilitatea: axe-core cu etichetele profilului ales (ex. WCAG 2.2 AA), apoi
  *        parcurge pagina ecran cu ecran pentru captura hartii problemelor si re-verifica pe
@@ -121,6 +123,72 @@ const LOAD_WAIT_MS = 10_000;
 
 /** Cate redirectionari urmam, cel mult, pentru o pagina sau o resursa. */
 const MAX_REDIRECTS = 10;
+
+/**
+ * Un `<meta http-equiv="refresh">` care trimite spre alta adresa in cel mult atatea secunde e o
+ * redirectionare (ex. pagina de start goala a unui site, care duce la pagina reala); unul mai
+ * lent e reincarcarea periodica a paginii, deci il ignoram.
+ */
+const META_REFRESH_MAX_DELAY_S = 5;
+
+/** De cate ori, cel mult, reluam navigarea pornita de pagina insasi (vezi `openGuardedPage`). */
+const MAX_PAGE_ROUNDS = 3;
+
+/**
+ * Cat asteptam, cel mult, sa dispara un strat fix care acopera aproape tot ecranul (ecranul de
+ * incarcare al unor site-uri, care dispare singur dupa ~1 s). Un strat care ramane (ex. o
+ * fereastra de cookie-uri cu fundal intunecat) nu dispare singur: dupa limita mergem mai departe.
+ */
+const LOADER_WAIT_MS = 3_000;
+
+/**
+ * Adevarat cand in mijlocul ecranului nu e un strat fix (sau un stramos fix) vizibil, care
+ * acopera cel putin 90% din ecran. Rulat in pagina, din 100 in 100 ms, cat asteptam ecranul
+ * de incarcare. `elementFromPoint` ignora straturile prin care se poate da clic
+ * (`pointer-events: none`), de obicei deja pe cale sa dispara.
+ */
+const NOT_COVERED_SCRIPT = `() => {
+  const vw = innerWidth, vh = innerHeight;
+  for (let el = document.elementFromPoint(vw / 2, vh / 2); el; el = el.parentElement) {
+    const s = getComputedStyle(el);
+    if (s.position !== 'fixed') continue;
+    if (s.visibility === 'hidden' || Number(s.opacity) < 0.05) return true;
+    const r = el.getBoundingClientRect();
+    const w = Math.min(r.right, vw) - Math.max(r.left, 0);
+    const h = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+    return w <= 0 || h <= 0 || w * h < 0.9 * vw * vh;
+  }
+  return true;
+}`;
+
+/**
+ * Adresa spre care trimite un `<meta http-equiv="refresh" content="0; url=...">` din codul
+ * paginii, daca e o redirectionare (cel mult META_REFRESH_MAX_DELAY_S secunde, http(s), alta
+ * pagina decat cea curenta). Citim codul primit de la server, nu pagina din browser: pagina
+ * poate pleca singura spre noua adresa chiar in timp ce o citim.
+ */
+export function metaRefreshTarget(html: string, pageUrl: string): string | null {
+  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+    if (!/http-equiv\s*=\s*["']?\s*refresh/i.test(tag)) continue;
+    const content = /content\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+    const value = content?.[1] ?? content?.[2] ?? content?.[3] ?? '';
+    const parts = /^\s*(\d+(?:\.\d+)?)\s*[;,]\s*(?:url\s*=\s*)?(.+?)\s*$/i.exec(value);
+    if (!parts || Number(parts[1]) > META_REFRESH_MAX_DELAY_S) continue;
+    let target: URL;
+    try {
+      target = new URL(parts[2]!.replace(/^["']|["']$/g, ''), pageUrl);
+    } catch {
+      continue;
+    }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') continue;
+    const current = new URL(pageUrl);
+    target.hash = '';
+    current.hash = '';
+    if (target.href === current.href) continue;
+    return target.href;
+  }
+  return null;
+}
 
 function isRedirect(status: number): boolean {
   return status >= 300 && status < 400;
@@ -348,75 +416,103 @@ export async function openGuardedPage<T>(
 
     const page = await context.newPage();
     let response;
+    let httpStatus = 0;
     let target = pageUrl;
-    for (let hop = 0; ; hop++) {
-      pendingMainRedirect = null;
-      try {
-        response = await page.goto(target, {
-          waitUntil: 'domcontentloaded',
-          timeout: config.timeoutMs,
-        });
-        break;
-      } catch (err) {
-        const finalUrl = page.url() === 'about:blank' ? null : page.url();
-        if (mainNavigationBlocked) {
-          return fail('UNSAFE_URL', mainNavigationBlocked, finalUrl, null, blockedRequests);
-        }
-        if (pendingMainRedirect) {
-          if (hop >= MAX_REDIRECTS) {
+    // O runda = o navigare a noastra (cu redirectionarile ei) + asteptarea paginii. Daca intre timp
+    // pagina a plecat singura (JavaScript, meta refresh) spre o adresa pe care serverul o
+    // redirectioneaza, redirectionarea e oprita de interceptare (pendingMainRedirect): o reluam noi.
+    for (let round = 0; ; round++) {
+      for (let hop = 0; ; hop++) {
+        pendingMainRedirect = null;
+        try {
+          response = await page.goto(target, {
+            waitUntil: 'domcontentloaded',
+            timeout: config.timeoutMs,
+          });
+          // Redirectionarea scrisa in HTML: o urmam noi, ca pe cele ale serverului (prin paznic)
+          const refresh =
+            response && response.status() < 400 && hop < MAX_REDIRECTS
+              ? metaRefreshTarget(await response.text().catch(() => ''), page.url())
+              : null;
+          if (refresh) {
+            target = refresh;
+            continue;
+          }
+          break;
+        } catch (err) {
+          const finalUrl = page.url() === 'about:blank' ? null : page.url();
+          if (mainNavigationBlocked) {
+            return fail('UNSAFE_URL', mainNavigationBlocked, finalUrl, null, blockedRequests);
+          }
+          if (pendingMainRedirect) {
+            if (hop >= MAX_REDIRECTS) {
+              return fail(
+                'NAVIGATION_FAILED',
+                'Pagina face prea multe redirecționări.',
+                finalUrl,
+                null,
+                blockedRequests,
+              );
+            }
+            target = pendingMainRedirect; // urmatoarea navigare trece din nou prin paznic
+            continue;
+          }
+          if (err instanceof errors.TimeoutError) {
             return fail(
-              'NAVIGATION_FAILED',
-              'Pagina face prea multe redirecționări.',
+              'NAVIGATION_TIMEOUT',
+              `Pagina nu s-a încărcat în ${Math.round(config.timeoutMs / 1000)} secunde.`,
               finalUrl,
               null,
               blockedRequests,
             );
           }
-          target = pendingMainRedirect; // urmatoarea navigare trece din nou prin paznic
-          continue;
-        }
-        if (err instanceof errors.TimeoutError) {
           return fail(
-            'NAVIGATION_TIMEOUT',
-            `Pagina nu s-a încărcat în ${Math.round(config.timeoutMs / 1000)} secunde.`,
+            'NAVIGATION_FAILED',
+            `Pagina nu a putut fi deschisă: ${firstLine(err)}`,
             finalUrl,
             null,
             blockedRequests,
           );
         }
+      }
+
+      if (!response) {
         return fail(
           'NAVIGATION_FAILED',
-          `Pagina nu a putut fi deschisă: ${firstLine(err)}`,
-          finalUrl,
+          'Pagina nu a returnat niciun răspuns.',
+          page.url(),
           null,
           blockedRequests,
         );
       }
-    }
+      httpStatus = response.status();
+      if (httpStatus >= 400) {
+        return fail(
+          'HTTP_ERROR',
+          `Serverul a răspuns cu codul ${httpStatus}; pagina nu a fost analizată.`,
+          page.url(),
+          httpStatus,
+          blockedRequests,
+        );
+      }
 
-    if (!response) {
-      return fail(
-        'NAVIGATION_FAILED',
-        'Pagina nu a returnat niciun răspuns.',
-        page.url(),
-        null,
-        blockedRequests,
-      );
-    }
-    const httpStatus = response.status();
-    if (httpStatus >= 400) {
-      return fail(
-        'HTTP_ERROR',
-        `Serverul a răspuns cu codul ${httpStatus}; pagina nu a fost analizată.`,
-        page.url(),
-        httpStatus,
-        blockedRequests,
-      );
-    }
+      // Lasam pagina sa termine de incarcat imaginile si stilurile, dar fara sa asteptam la nesfarsit.
+      await page.waitForLoadState('load', { timeout: LOAD_WAIT_MS }).catch(() => {});
+      if (config.settleMs > 0) await page.waitForTimeout(config.settleMs);
+      // Ecranul de incarcare pus peste toata pagina: asteptam sa dispara (cel mult LOADER_WAIT_MS)
+      await page
+        .waitForFunction(`(${NOT_COVERED_SCRIPT})()`, undefined, {
+          timeout: LOADER_WAIT_MS,
+          polling: 100,
+        })
+        .catch(() => {});
 
-    // Lasam pagina sa termine de incarcat imaginile si stilurile, dar fara sa asteptam la nesfarsit.
-    await page.waitForLoadState('load', { timeout: LOAD_WAIT_MS }).catch(() => {});
-    if (config.settleMs > 0) await page.waitForTimeout(config.settleMs);
+      if (pendingMainRedirect && !mainNavigationBlocked && round < MAX_PAGE_ROUNDS) {
+        target = pendingMainRedirect;
+        continue;
+      }
+      break;
+    }
 
     // Pagina a incercat, din JavaScript, sa navigheze spre o adresa interzisa.
     if (mainNavigationBlocked) {
