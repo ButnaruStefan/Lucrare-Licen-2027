@@ -13,7 +13,9 @@
  *      nu exista (404), cere autentificare sau duce pe alt site (ex. o facultate cu subdomeniul
  *      ei) e inlocuita cu urmatoarea pagina gasita, in aceeasi limba; motivul e pastrat
  *      (`skipped`), pentru analiza (ex. linkuri stricate in meniu);
- *   4. asteapta sa se termine scanarile si salveaza starea dupa fiecare site (se poate relua).
+ *   4. asteapta sa se termine scanarile; o scanare esuata dintr-o cauza trecatoare (timp
+ *      depasit, eroare de retea, eroare 5xx a serverului) e reluata o singura data, dupa o pauza;
+ *   5. salveaza starea dupa fiecare site (se poate relua).
  *
  * Crawl-delay (pauza ceruta de site, in secunde) e respectat intre doua incarcari de pagina:
  * dupa descoperire asteptam pauza; daca site-ul cere o pauza mai mare decat cea a workerului,
@@ -42,6 +44,10 @@ export interface StudyScan {
   rotations: number | null;
   /** Pentru repetari: scanarea originala. */
   repeatOf?: string;
+  /** Pentru o scanare esuata: codul erorii (ex. NAVIGATION_TIMEOUT, HTTP_ERROR). */
+  errorCode?: string;
+  /** Pentru o reincercare: prima scanare, cea esuata, si codul ei de eroare. */
+  retryOf?: { scanId: string; errorCode: string | null };
 }
 
 export type SiteOutcome =
@@ -85,6 +91,8 @@ export interface StudyAuditView {
 
 export interface StudyScanView {
   status: string;
+  errorCode?: string | null;
+  httpStatus?: number | null;
 }
 
 /** API-ul W4A, vazut de studiu. Implementarea reala e in `http-api.ts`. */
@@ -142,6 +150,31 @@ export const DEFAULT_STUDY_OPTIONS: Omit<StudyOptions, 'sleep' | 'now' | 'log'> 
  */
 export const MAX_CHECKS_PER_SITE = 15;
 
+/**
+ * Pauza inainte de reluarea unei scanari esuate (secunde; cel putin Crawl-delay): o problema
+ * trecatoare a serverului (supraincarcare, repornire) are timp sa treaca.
+ */
+export const RETRY_PAUSE_SEC = 30;
+
+/**
+ * Daca o scanare esuata merita reluata: da pentru cauzele trecatoare (timp depasit, navigare
+ * esuata, analiza esuata, coduri HTTP 408, 429 si 5xx, eroare fara cod); nu pentru adresele
+ * refuzate de protectii (UNSAFE_URL) si nici pentru celelalte erori 4xx (ex. 404), care s-ar
+ * repeta.
+ */
+export function isTransientFailure(scan: StudyScanView): boolean {
+  switch (scan.errorCode) {
+    case 'UNSAFE_URL':
+      return false;
+    case 'HTTP_ERROR': {
+      const code = scan.httpStatus ?? 0;
+      return code >= 500 || code === 408 || code === 429;
+    }
+    default:
+      return true;
+  }
+}
+
 class StudyTimeoutError extends Error {}
 
 /** Cate citiri esuate la rand tolereaza asteptarea (ex. serverul W4A tocmai reporneste). */
@@ -179,16 +212,56 @@ async function waitScan(
   pageUrl: string,
   opts: StudyOptions,
 ): Promise<StudyScan> {
-  const status = await waitFor(
+  const scan = await waitFor(
     async () => {
-      const scan = await api.getScan(scanId);
-      return scan.status === 'completed' || scan.status === 'failed' ? scan.status : undefined;
+      const view = await api.getScan(scanId);
+      return view.status === 'completed' || view.status === 'failed' ? view : undefined;
     },
     `scanarea ${pageUrl}`,
     opts,
   );
-  const rotations = status === 'completed' ? await api.getRotations(scanId) : null;
-  return { scanId, pageUrl, status, rotations };
+  if (scan.status === 'completed') {
+    return { scanId, pageUrl, status: 'completed', rotations: await api.getRotations(scanId) };
+  }
+  return {
+    scanId,
+    pageUrl,
+    status: 'failed',
+    rotations: null,
+    errorCode: scan.errorCode ?? 'UNKNOWN',
+  };
+}
+
+/**
+ * Reia, o singura data, scanarile esuate dintr-o cauza trecatoare. Reincercarea ia locul
+ * scanarii esuate in lista (o pagina = o intrare), cu `retryOf` spre prima incercare.
+ * O problema la reincercare (ex. serverul W4A nu raspunde) lasa scanarea esuata asa cum era.
+ */
+async function retryFailed(
+  api: StudyApi,
+  site: StudySite,
+  projectId: string,
+  scans: StudyScan[],
+  pauseMs: number,
+  opts: StudyOptions,
+): Promise<void> {
+  for (const [i, scan] of scans.entries()) {
+    if (scan.status !== 'failed') continue;
+    try {
+      const view = await api.getScan(scan.scanId);
+      const failed = { scanId: scan.scanId, errorCode: view.errorCode ?? null };
+      if (!isTransientFailure(view)) {
+        scans[i] = { ...scan, errorCode: failed.errorCode ?? 'UNKNOWN' };
+        continue;
+      }
+      await opts.sleep(pauseMs);
+      opts.log(`${site.code} reincerc: ${scan.pageUrl} (${failed.errorCode ?? 'fara cod'})`);
+      const scanId = await api.startScan(projectId, scan.pageUrl);
+      scans[i] = { ...(await waitScan(api, scanId, scan.pageUrl, opts)), retryOf: failed };
+    } catch (err) {
+      opts.log(`${site.code} reincercare ${scan.pageUrl}: ${String(err)}`);
+    }
+  }
 }
 
 /** Regulile robots.txt si pauza de respectat pentru un site. */
@@ -309,6 +382,10 @@ export async function runSite(
       const scanId = await api.startScan(projectId, pageUrl);
       scans.push(await waitScan(api, scanId, pageUrl, opts));
     }
+
+    // Scanarile esuate dintr-o cauza trecatoare: inca o incercare, dupa pauza.
+    const retryPauseMs = Math.max(delay ?? 0, RETRY_PAUSE_SEC) * 1000;
+    await retryFailed(api, site, projectId, scans, retryPauseMs, opts);
 
     return finish({ status: 'done', projectId, auditId, crawlDelay: delay }, scans);
   } catch (err) {

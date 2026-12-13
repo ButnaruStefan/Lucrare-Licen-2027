@@ -143,7 +143,11 @@ pornite) auditeaza pe rand o lista de site-uri prin aceleasi rute ca interfata
 3. respecta `Crawl-delay` intre doua incarcari de pagina: dupa descoperire asteapta pauza, iar
    daca pauza e mai mare decat cea a worker-ului, scaneaza paginile una cate una, cu pauza;
    daca robots.txt nu poate fi citit, foloseste din prudenta o pauza de 10 s;
-4. la final, fiecare pagina pe care verificarea aspectului a rotit continut care se schimba
+4. o scanare esuata dintr-o cauza trecatoare (timp depasit, navigare esuata, cod HTTP 408, 429
+   sau 5xx) e reluata o singura data, dupa o pauza de 30 s (sau `Crawl-delay`, daca e mai
+   mare); reincercarea ia locul scanarii esuate, iar prima incercare ramane notata (`retryOf`).
+   Erorile care s-ar repeta (ex. 404, adrese refuzate de protectii) nu se reiau;
+5. la final, fiecare pagina pe care verificarea aspectului a rotit continut care se schimba
    singur (un carusel: `rotations` > 0 in `scan_layouts`) e scanata inca de 2 ori, ca sa se vada
    cat variaza rezultatul de la o rulare la alta.
 

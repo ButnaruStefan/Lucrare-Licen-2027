@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_STUDY_OPTIONS,
   emptyState,
+  isTransientFailure,
   parseSiteList,
   runSite,
   runStudy,
@@ -26,20 +27,34 @@ interface FakeOptions {
   /** Rotirile pentru fiecare pagina (implicit 0). */
   rotations?: Record<string, number>;
   discoveryFails?: boolean;
+  /** Esecurile scanarilor, pe adresa, in ordinea incercarilor (ex. HTTP_ERROR:503). */
+  failures?: Record<string, string[]>;
 }
 
 /** API simulat: descoperirea si scanarile se termina la a doua citire. */
 function fakeApi(options: FakeOptions = {}) {
   const calls: string[] = [];
   const checked: string[] = [];
-  const scans = new Map<string, { pageUrl: string; reads: number }>();
+  const scans = new Map<
+    string,
+    { pageUrl: string; reads: number; errorCode?: string; httpStatus?: number }
+  >();
+  const failures = Object.fromEntries(
+    Object.entries(options.failures ?? {}).map(([url, list]) => [url, [...list]]),
+  );
   let selected: string[] = [];
   let auditReads = 0;
   let nextScan = 0;
 
   const newScan = (pageUrl: string) => {
     const id = `s${++nextScan}`;
-    scans.set(id, { pageUrl, reads: 0 });
+    const [errorCode, httpStatus] = failures[pageUrl]?.shift()?.split(':') ?? [];
+    scans.set(id, {
+      pageUrl,
+      reads: 0,
+      ...(errorCode ? { errorCode } : {}),
+      ...(httpStatus ? { httpStatus: Number(httpStatus) } : {}),
+    });
     return id;
   };
 
@@ -85,10 +100,12 @@ function fakeApi(options: FakeOptions = {}) {
           },
         };
       }
+      // Auditul terminat: scanarile lui sunt gata si la citirea separata
+      for (const s of scans.values()) s.reads = Math.max(s.reads, 1);
       const pages = [...scans].map(([scanId, s]) => ({
         scanId,
         pageUrl: s.pageUrl,
-        status: 'completed',
+        status: s.errorCode ? 'failed' : 'completed',
       }));
       return { status: 'completed', errorMessage: null, pages, discovery: null };
     },
@@ -104,7 +121,9 @@ function fakeApi(options: FakeOptions = {}) {
     async getScan(scanId) {
       const scan = scans.get(scanId)!;
       scan.reads += 1;
-      return { status: scan.reads < 2 ? 'running' : 'completed' };
+      if (scan.reads < 2) return { status: 'running' };
+      if (!scan.errorCode) return { status: 'completed' };
+      return { status: 'failed', errorCode: scan.errorCode, httpStatus: scan.httpStatus ?? null };
     },
     async getRotations(scanId) {
       return options.rotations?.[scans.get(scanId)!.pageUrl] ?? 0;
@@ -234,6 +253,88 @@ describe('runSite: verificarea paginilor inainte de alegere', () => {
       'https://uni.ro/a',
       'https://uni.ro/extra',
     ]);
+  });
+});
+
+describe('runSite: reincercarea scanarilor esuate', () => {
+  it('o scanare esuata trecator (timp depasit, 503) e reluata o data, dupa pauza', async () => {
+    const { api, calls } = fakeApi({
+      failures: {
+        'https://uni.ro/a': ['NAVIGATION_TIMEOUT'],
+        'https://uni.ro/b': ['HTTP_ERROR:503'],
+      },
+    });
+    const { opts, sleeps } = testOptions();
+    const result = await runSite(api, SITE, opts);
+    expect(calls.slice(-2)).toEqual(['scan https://uni.ro/a', 'scan https://uni.ro/b']);
+    expect(sleeps.filter((ms) => ms === 30_000)).toHaveLength(2);
+    // O pagina = o intrare: reincercarea ia locul scanarii esuate si o pastreaza in retryOf
+    expect(result.scans.map((s) => [s.pageUrl, s.status])).toEqual([
+      ['https://uni.ro/', 'completed'],
+      ['https://uni.ro/a', 'completed'],
+      ['https://uni.ro/b', 'completed'],
+    ]);
+    expect(result.scans[1]!.retryOf).toEqual({ scanId: 's2', errorCode: 'NAVIGATION_TIMEOUT' });
+    expect(result.scans[2]!.retryOf).toEqual({ scanId: 's3', errorCode: 'HTTP_ERROR' });
+  });
+
+  it('o pagina care esueaza si a doua oara ramane esuata; nu se mai reia', async () => {
+    const { api, calls } = fakeApi({
+      failures: { 'https://uni.ro/a': ['NAVIGATION_FAILED', 'NAVIGATION_FAILED'] },
+    });
+    const result = await runSite(api, SITE, testOptions().opts);
+    expect(calls.filter((c) => c === 'scan https://uni.ro/a')).toHaveLength(1);
+    expect(result.scans[1]).toMatchObject({
+      status: 'failed',
+      errorCode: 'NAVIGATION_FAILED',
+      retryOf: { scanId: 's2', errorCode: 'NAVIGATION_FAILED' },
+    });
+  });
+
+  it('nu reia erorile care s-ar repeta: 404 si adresele refuzate de protectii', async () => {
+    const { api, calls } = fakeApi({
+      failures: { 'https://uni.ro/a': ['HTTP_ERROR:404'], 'https://uni.ro/b': ['UNSAFE_URL'] },
+    });
+    const result = await runSite(api, SITE, testOptions().opts);
+    expect(calls.some((c) => c.startsWith('scan '))).toBe(false);
+    expect(result.scans.map((s) => s.errorCode)).toEqual([undefined, 'HTTP_ERROR', 'UNSAFE_URL']);
+    expect(result.scans.every((s) => s.retryOf === undefined)).toBe(true);
+  });
+
+  it('cu Crawl-delay mai mare, pauza dinaintea reincercarii e cea ceruta de site', async () => {
+    const { api } = fakeApi({
+      robots: 'User-agent: *\nCrawl-delay: 45',
+      failures: { 'https://uni.ro/b': ['ANALYSIS_FAILED'] },
+    });
+    const { opts, sleeps } = testOptions();
+    const result = await runSite(api, SITE, opts);
+    expect(result.scans[2]).toMatchObject({ status: 'completed', retryOf: { scanId: 's3' } });
+    // Pauza dinaintea reincercarii e Crawl-delay (45 s), nu pauza implicita de 30 s
+    expect(sleeps).toContain(45_000);
+    expect(sleeps).not.toContain(30_000);
+  });
+});
+
+describe('isTransientFailure', () => {
+  it('da pentru timp depasit, navigare esuata, 408, 429, 5xx si erori fara cod', () => {
+    expect(isTransientFailure({ status: 'failed', errorCode: 'NAVIGATION_TIMEOUT' })).toBe(true);
+    expect(isTransientFailure({ status: 'failed', errorCode: 'NAVIGATION_FAILED' })).toBe(true);
+    expect(isTransientFailure({ status: 'failed', errorCode: 'ANALYSIS_FAILED' })).toBe(true);
+    expect(isTransientFailure({ status: 'failed', errorCode: null })).toBe(true);
+    for (const httpStatus of [408, 429, 500, 502, 503]) {
+      expect(isTransientFailure({ status: 'failed', errorCode: 'HTTP_ERROR', httpStatus })).toBe(
+        true,
+      );
+    }
+  });
+
+  it('nu pentru 404, 403, 410 si UNSAFE_URL', () => {
+    expect(isTransientFailure({ status: 'failed', errorCode: 'UNSAFE_URL' })).toBe(false);
+    for (const httpStatus of [403, 404, 410]) {
+      expect(isTransientFailure({ status: 'failed', errorCode: 'HTTP_ERROR', httpStatus })).toBe(
+        false,
+      );
+    }
   });
 });
 
