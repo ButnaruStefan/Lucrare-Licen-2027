@@ -10,8 +10,9 @@
  *   3. citeste robots.txt (regulile site-ului pentru programe automate) si sitemap.xml
  *      (lista de pagini publicata de site), cu verificarea paznicului pentru fiecare adresa;
  *   4. clasifica linkurile (`links.ts`): pagini candidate, servicii externe, documente, excluse;
- *   5. propune esantionul (`sample.ts`) doar din paginile permise de robots.txt. Paginile
- *      interzise raman in lista, marcate si nebifate: doar utilizatorul le poate alege, constient.
+ *   5. propune esantionul (`sample.ts`) doar din paginile permise de robots.txt si in limba
+ *      paginii de start (fara /en/, /fr/...). Paginile interzise raman in lista, marcate si
+ *      nebifate: doar utilizatorul le poate alege, constient; la fel versiunile in alte limbi.
  *
  * Nu merge din link in link (nu e un crawler): citeste doar pagina de start si sitemap-ul.
  * Nu scrie in baza de date: returneaza rezultatul, salvat de `audits/process-discovery.ts`.
@@ -29,7 +30,14 @@ import type {
 import { distinctPageLabels } from '@ro-a11y/shared';
 import type { RequestGuard } from '../safety/url-guard';
 import { openGuardedPage, type PageFailure } from '../scanner/page-scan';
-import { classifyLink, dedupeKey, normalizePageUrl, scopeFor, scopeLabel } from './links';
+import {
+  classifyLink,
+  dedupeKey,
+  normalizePageUrl,
+  sameLanguage,
+  scopeFor,
+  scopeLabel,
+} from './links';
 import { NO_ROBOTS_RULES, parseRobots, type RobotsRules } from './robots';
 import { MAX_SITEMAP_URLS, parseSitemap } from './sitemap';
 import { proposeSample, type CandidatePage } from './sample';
@@ -288,10 +296,11 @@ export function buildDiscovery(
   // contextul din adresa, ca utilizatorul sa le deosebeasca
   const names = distinctPageLabels([...candidates.values()]);
   const pages = [...candidates.values()].map((page) => ({ ...page, label: names.get(page.url)! }));
-  // Propunerea automata foloseste doar paginile permise de robots.txt
+  // Propunerea automata foloseste doar paginile permise de robots.txt si in limba paginii de
+  // start: versiunile in alte limbi (/en/, /fr/) repeta continutul; raman in lista, pentru om
   const proposal = proposeSample(
     startUrl,
-    pages.filter((p) => !p.robotsBlocked),
+    pages.filter((p) => !p.robotsBlocked && sameLanguage(p.url, startUrl)),
     options.maxPages,
     options.seed,
   );

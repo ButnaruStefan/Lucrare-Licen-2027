@@ -77,6 +77,24 @@ export function createHttpStudyApi(apiBase: string): StudyApi {
       });
       return scan.id;
     },
+    async checkPage(auditId, url) {
+      try {
+        const check = await call<{ exists: boolean; url?: string; code?: string }>(
+          'POST',
+          `/api/v1/audits/${auditId}/page-check`,
+          { url },
+        );
+        return check.exists && check.url
+          ? { ok: true, url: check.url }
+          : { ok: false, reason: check.code ?? 'UNKNOWN' };
+      } catch (err) {
+        // 400: adresa nu e o pagina a site-ului auditat (ex. document, alt site)
+        if (err instanceof ApiError && err.status === 400) {
+          return { ok: false, reason: err.code ?? 'PAGE_NOT_IN_AUDIT' };
+        }
+        throw err;
+      }
+    },
     getScan: (scanId) => call<StudyScanView>('GET', `/api/v1/scans/${scanId}`),
     async getRotations(scanId) {
       try {

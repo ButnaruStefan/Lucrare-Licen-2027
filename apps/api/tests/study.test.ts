@@ -19,6 +19,10 @@ const PAGES = ['https://uni.ro/', 'https://uni.ro/a', 'https://uni.ro/b'];
 
 interface FakeOptions {
   robots?: string | null | 'error';
+  /** Rezultatul verificarii usoare, pe adresa (implicit: pagina exista). */
+  checks?: Record<string, string>;
+  /** Paginile gasite in plus, nepropuse (rezervele). */
+  extra?: string[];
   /** Rotirile pentru fiecare pagina (implicit 0). */
   rotations?: Record<string, number>;
   discoveryFails?: boolean;
@@ -27,6 +31,7 @@ interface FakeOptions {
 /** API simulat: descoperirea si scanarile se termina la a doua citire. */
 function fakeApi(options: FakeOptions = {}) {
   const calls: string[] = [];
+  const checked: string[] = [];
   const scans = new Map<string, { pageUrl: string; reads: number }>();
   let selected: string[] = [];
   let auditReads = 0;
@@ -69,6 +74,12 @@ function fakeApi(options: FakeOptions = {}) {
             pages: [
               ...PAGES.map((url) => ({ url, proposed: true, robotsBlocked: false })),
               { url: 'https://uni.ro/extra', proposed: false, robotsBlocked: false },
+              { url: 'https://uni.ro/en/', proposed: false, robotsBlocked: false },
+              ...(options.extra ?? []).map((url) => ({
+                url,
+                proposed: false,
+                robotsBlocked: false,
+              })),
               { url: 'https://uni.ro/admin', proposed: true, robotsBlocked: true },
             ],
           },
@@ -101,8 +112,16 @@ function fakeApi(options: FakeOptions = {}) {
     async fetchRobots() {
       return options.robots === undefined ? null : options.robots;
     },
+    async checkPage(_a, url) {
+      checked.push(url);
+      const reason = options.checks?.[url];
+      if (reason === undefined) return { ok: true, url };
+      // "->adresa": pagina redirectionata
+      if (reason.startsWith('->')) return { ok: true, url: reason.slice(2) };
+      return { ok: false, reason };
+    },
   };
-  return { api, calls };
+  return { api, calls, checked };
 }
 
 function testOptions() {
@@ -150,8 +169,9 @@ describe('runSite', () => {
       'scan https://uni.ro/a',
       'scan https://uni.ro/b',
     ]);
-    // Pauza dupa descoperire si inaintea fiecarei pagini scanate separat
-    expect(sleeps.filter((ms) => ms === 20_000)).toHaveLength(3);
+    // Pauza inaintea fiecarei verificari usoare (2), inaintea scanarilor (1) si inaintea
+    // fiecarei pagini scanate separat (2): fiecare e o cerere catre site
+    expect(sleeps.filter((ms) => ms === 20_000)).toHaveLength(5);
     expect(result.scans.map((s) => s.pageUrl)).toEqual(PAGES);
   });
 
@@ -168,6 +188,52 @@ describe('runSite', () => {
     const { api } = fakeApi({ discoveryFails: true });
     const result = await runSite(api, SITE, testOptions().opts);
     expect(result).toMatchObject({ status: 'failed', reason: 'pagina nu raspunde' });
+  });
+});
+
+describe('runSite: verificarea paginilor inainte de alegere', () => {
+  it('pagina de start nu e verificata; celelalte propuse da, cu pauza intre cereri', async () => {
+    const { api, checked } = fakeApi();
+    const { opts, sleeps } = testOptions();
+    await runSite(api, SITE, opts);
+    expect(checked).toEqual(['https://uni.ro/a', 'https://uni.ro/b']);
+    expect(sleeps.filter((ms) => ms === 1000).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('o pagina 404 sau care duce pe alt site e inlocuita cu o rezerva in aceeasi limba', async () => {
+    const { api, calls, checked } = fakeApi({
+      checks: { 'https://uni.ro/a': 'NOT_FOUND', 'https://uni.ro/b': 'OUTSIDE_SITE' },
+      extra: ['https://uni.ro/c'],
+    });
+    const result = await runSite(api, SITE, testOptions().opts);
+    // /en/ nu e rezerva (alta limba), /admin e interzisa de robots.txt
+    expect(checked).toEqual([
+      'https://uni.ro/a',
+      'https://uni.ro/b',
+      'https://uni.ro/extra',
+      'https://uni.ro/c',
+    ]);
+    expect(calls).toContain('select 3');
+    expect(result.scans.map((s) => s.pageUrl)).toEqual([
+      'https://uni.ro/',
+      'https://uni.ro/extra',
+      'https://uni.ro/c',
+    ]);
+    expect(result.skipped).toEqual([
+      { url: 'https://uni.ro/a', reason: 'NOT_FOUND' },
+      { url: 'https://uni.ro/b', reason: 'OUTSIDE_SITE' },
+    ]);
+  });
+
+  it('o pagina redirectionata spre una deja aleasa nu e scanata de doua ori', async () => {
+    const { api, calls } = fakeApi({ checks: { 'https://uni.ro/b': '->https://uni.ro/a/' } });
+    const result = await runSite(api, SITE, testOptions().opts);
+    expect(calls).toContain('select 3');
+    expect(result.scans.map((s) => s.pageUrl)).toEqual([
+      'https://uni.ro/',
+      'https://uni.ro/a',
+      'https://uni.ro/extra',
+    ]);
   });
 });
 

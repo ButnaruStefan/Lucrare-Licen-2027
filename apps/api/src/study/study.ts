@@ -8,7 +8,11 @@
  *   1. citeste robots.txt cu numele nostru; daca pagina de start e interzisa, site-ul e sarit;
  *   2. creeaza proiectul (sau il refoloseste, daca exista deja) si porneste un audit cu
  *      accesibilitate + aspect, cel mult `maxPages` pagini (pagina de start inclusa);
- *   3. alege paginile propuse automat si permise de robots.txt;
+ *   3. alege paginile propuse automat si permise de robots.txt; fiecare (in afara paginii de
+ *      start, deja deschisa) e verificata intai cu o cerere usoara, fara browser: o pagina care
+ *      nu exista (404), cere autentificare sau duce pe alt site (ex. o facultate cu subdomeniul
+ *      ei) e inlocuita cu urmatoarea pagina gasita, in aceeasi limba; motivul e pastrat
+ *      (`skipped`), pentru analiza (ex. linkuri stricate in meniu);
  *   4. asteapta sa se termine scanarile si salveaza starea dupa fiecare site (se poate relua).
  *
  * Crawl-delay (pauza ceruta de site, in secunde) e respectat intre doua incarcari de pagina:
@@ -18,6 +22,7 @@
  * Etapa a doua (repetarile): fiecare pagina pe care scannerul a rotit continut care se schimba
  * singur (ex. un carusel) e scanata inca de `repeats` ori, ca sa vedem cat variaza rezultatul.
  */
+import { dedupeKey, sameLanguage } from '../discovery/links';
 import { NO_ROBOTS_RULES, parseRobots, type RobotsRules } from '../discovery/robots';
 
 /** Un site din lista studiului. */
@@ -44,12 +49,20 @@ export type SiteOutcome =
   | { status: 'skipped'; reason: string }
   | { status: 'failed'; reason: string };
 
+/** O pagina propusa, dar nescanata: verificarea inainte de alegere a gasit o problema. */
+export interface SkippedPage {
+  url: string;
+  /** Codul verificarii (ex. NOT_FOUND, OUTSIDE_SITE, HTTP_ERROR). */
+  reason: string;
+}
+
 /** Rezultatul pentru un site, salvat in fisierul de stare. */
 export type SiteResult = SiteOutcome & {
   code: string;
   url: string;
   finishedAt: string;
   scans: StudyScan[];
+  skipped?: SkippedPage[];
 };
 
 export interface StudyState {
@@ -87,6 +100,14 @@ export interface StudyApi {
   getRotations(scanId: string): Promise<number | null>;
   /** Textul robots.txt: string, null = lipsa (404, pagina HTML), 'error' = nu s-a putut citi. */
   fetchRobots(origin: string): Promise<string | null | 'error'>;
+  /**
+   * Verificarea usoara a unei pagini inainte de alegere (ruta page-check): adresa finala, daca
+   * exista si e pe site, altfel motivul.
+   */
+  checkPage(
+    auditId: string,
+    url: string,
+  ): Promise<{ ok: true; url: string } | { ok: false; reason: string }>;
 }
 
 export interface StudyOptions {
@@ -114,6 +135,12 @@ export const DEFAULT_STUDY_OPTIONS: Omit<StudyOptions, 'sleep' | 'now' | 'log'> 
   timeoutMs: 20 * 60_000,
   pollMs: 3_000,
 };
+
+/**
+ * Cate verificari usoare facem, cel mult, pe un site (paginile propuse + rezervele): destul cat
+ * sa inlocuim cateva pagini stricate, fara sa trimitem prea multe cereri.
+ */
+export const MAX_CHECKS_PER_SITE = 15;
 
 class StudyTimeoutError extends Error {}
 
@@ -183,11 +210,13 @@ export async function runSite(
   opts: StudyOptions,
 ): Promise<SiteResult> {
   const base = { code: site.code, url: site.url };
+  const skipped: SkippedPage[] = [];
   const finish = (outcome: SiteOutcome, scans: StudyScan[] = []): SiteResult => ({
     ...outcome,
     ...base,
     finishedAt: new Date(opts.now()).toISOString(),
     scans,
+    ...(skipped.length > 0 ? { skipped } : {}),
   });
 
   try {
@@ -219,14 +248,41 @@ export async function runSite(
       });
     }
 
-    const urls = discovered.discovery.pages
-      .filter((p) => p.proposed && !p.robotsBlocked)
-      .map((p) => p.url);
-    if (urls.length === 0) {
+    const found = discovered.discovery.pages.filter((p) => !p.robotsBlocked);
+    const proposed = found.filter((p) => p.proposed).map((p) => p.url);
+    if (proposed.length === 0) {
       return finish({ status: 'failed', reason: 'nicio pagina propusa' });
     }
+    // Rezervele: paginile gasite, dar nepropuse, in aceeasi limba ca pagina de start
+    const [startPage, ...others] = proposed;
+    const reserves = found
+      .filter((p) => !p.proposed && sameLanguage(p.url, startPage!))
+      .map((p) => p.url);
 
-    // Descoperirea a incarcat deja pagina de start: pauza ceruta de site inainte de scanari.
+    // Verificarea usoara a paginilor, cu pauza intre cereri (descoperirea tocmai a incarcat
+    // pagina de start). Pagina de start nu mai e verificata: tocmai a fost deschisa.
+    const checkPauseMs = Math.max(delay ?? 0, opts.workerPauseSec) * 1000;
+    const urls = [startPage!];
+    const seen = new Set([dedupeKey(startPage!)]);
+    const queue = [...others, ...reserves];
+    let checks = 0;
+    while (urls.length < proposed.length && queue.length > 0 && checks < MAX_CHECKS_PER_SITE) {
+      const url = queue.shift()!;
+      await opts.sleep(checkPauseMs);
+      checks++;
+      const check = await api.checkPage(auditId, url);
+      if (!check.ok) {
+        skipped.push({ url, reason: check.reason });
+        continue;
+      }
+      // O pagina redirectionata spre una deja aleasa nu se scaneaza de doua ori
+      const key = dedupeKey(check.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      urls.push(check.url);
+    }
+
+    // Pauza ceruta de site inainte de scanari.
     if (pauseMs > 0) await opts.sleep(pauseMs);
     const rest = slow ? urls.slice(1) : [];
     await api.selectPages(auditId, slow ? urls.slice(0, 1) : urls);

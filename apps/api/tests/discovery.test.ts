@@ -6,7 +6,14 @@
 import { describe, expect, it } from 'vitest';
 import { distinctPageLabels } from '@ro-a11y/shared';
 import { buildDiscovery } from '../src/discovery/discover';
-import { classifyLink, dedupeKey, scopeFor, scopeLabel } from '../src/discovery/links';
+import {
+  classifyLink,
+  dedupeKey,
+  languageOf,
+  sameLanguage,
+  scopeFor,
+  scopeLabel,
+} from '../src/discovery/links';
 import { parseRobots } from '../src/discovery/robots';
 import { proposeSample, randomSlotsFor, type CandidatePage } from '../src/discovery/sample';
 import { parseSitemap } from '../src/discovery/sitemap';
@@ -108,6 +115,35 @@ describe('classifyLink', () => {
     expect(scopeLabel(scopeFor('https://alt-site.ro/sectiune/pagina', 'https://site.ro/'))).toBe(
       'https://alt-site.ro/sectiune/',
     );
+  });
+
+  it('paginile de autentificare gasite in sonda sunt excluse (actiuni)', () => {
+    const umf = scopeFor('https://www.umfiasi.ro/');
+    expect(
+      classifyLink(
+        'https://www.umfiasi.ro/_layouts/15/Authenticate.aspx?Source=/ro',
+        umf,
+        'https://www.umfiasi.ro/',
+      ),
+    ).toEqual({ kind: 'excluded', reason: 'action' });
+    expect(classifyLink(`${START}wp-login.php`, scope, START).kind).toBe('excluded');
+    expect(classifyLink(`${START}wp-admin/`, scope, START).kind).toBe('excluded');
+  });
+
+  it('limba paginii, dupa adresa: /en/, /fr-fr/, /lang/en, ?lang=hu; romana = fara marcaj', () => {
+    expect(languageOf('https://upb.ro/en/')).toBe('en');
+    expect(languageOf('https://umfst.ro/hu/blog/semnarea')).toBe('hu');
+    expect(languageOf('https://site.ro/fr-fr/admission')).toBe('fr');
+    expect(languageOf('https://www.ub.ro/lang/en?from=%2F')).toBe('en');
+    expect(languageOf('https://site.ro/index.php?lang=de')).toBe('de');
+    expect(languageOf('https://www.ulbsibiu.ro/ro/contact/')).toBe('ro');
+    expect(languageOf('https://utcb.ro/studiaza/')).toBeNull();
+    // Un segment de doua litere care nu e limba (ex. /cv/) nu conteaza
+    expect(languageOf('https://site.ro/cv/')).toBeNull();
+    expect(sameLanguage('https://www.ulbsibiu.ro/ro/', 'https://www.ulbsibiu.ro/despre')).toBe(
+      true,
+    );
+    expect(sameLanguage('https://upb.ro/', 'https://upb.ro/en/')).toBe(false);
   });
 
   it('/pagina si /pagina/ au aceeasi cheie (nu apar de doua ori)', () => {
@@ -254,6 +290,26 @@ describe('proposeSample', () => {
 });
 
 describe('buildDiscovery', () => {
+  it('versiunile in alte limbi raman in lista, dar nu sunt propuse automat', () => {
+    const link = (href: string) => ({ href, text: href, region: 'nav' as const, section: null });
+    const discovery = buildDiscovery(
+      START,
+      {
+        links: [link(`${START}en/`), link(`${START}fr/acasa`), link(`${START}anunturi`)],
+        robotsText: null,
+        sitemapLocs: [],
+        sitemapFound: false,
+      },
+      { maxPages: 10, seed: 'audit' },
+    );
+    expect(discovery.pages.map((p) => [p.url, p.proposed])).toEqual([
+      [START, true],
+      [`${START}en/`, false],
+      [`${START}fr/acasa`, false],
+      [`${START}anunturi`, true],
+    ]);
+  });
+
   it('pagina de start redirectionata intr-un folder: paginile din tot site-ul sunt candidate', () => {
     const final = 'https://www.umft.ro/ro/acasa/';
     const link = (href: string) => ({ href, text: href, region: 'nav' as const, section: null });

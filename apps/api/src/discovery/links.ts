@@ -83,6 +83,9 @@ const ACTION_WORDS = [
   'signin',
   'sign-in',
   'autentificare',
+  'authenticate',
+  'wp-login',
+  'wp-admin',
   'cart',
   'cos',
   'checkout',
@@ -137,6 +140,42 @@ export function scopeFor(finalUrl: string, requestedUrl: string = finalUrl): Aud
 export function scopeLabel(scope: AuditScope): string {
   const port = scope.port ? `:${scope.port}` : '';
   return `${scope.protocol}//${scope.hostname}${port}${scope.pathPrefix}`;
+}
+
+/** Codurile de limba recunoscute in adrese (ISO 639-1), ex. /en/, /fr-fr/, ?lang=hu. */
+const LANGUAGE_CODES = new Set(
+  'ro en fr de hu it es pt ru uk pl bg sr hr sl tr el nl cs sk sv da fi no nb ja zh ar he ko'.split(
+    ' ',
+  ),
+);
+
+/**
+ * Limba unei pagini, dupa adresa: primul segment (/en/, /fr-fr/), "/lang/en" sau un parametru
+ * (lang, language, hl, locale). null = fara marcaj, adica limba principala a site-ului.
+ */
+export function languageOf(pageUrl: string): string | null {
+  const url = new URL(pageUrl);
+  const code = (value: string | null | undefined) => {
+    const match = /^([a-z]{2})(?:[-_][a-z]{2})?$/.exec((value ?? '').toLowerCase());
+    return match && LANGUAGE_CODES.has(match[1]!) ? match[1]! : null;
+  };
+  const segments = url.pathname.split('/').filter(Boolean);
+  const fromPath =
+    code(segments[0]) ?? (segments[0]?.toLowerCase() === 'lang' ? code(segments[1]) : null);
+  if (fromPath) return fromPath;
+  for (const key of ['lang', 'language', 'hl', 'locale']) {
+    const fromQuery = code(url.searchParams.get(key));
+    if (fromQuery) return fromQuery;
+  }
+  return null;
+}
+
+/**
+ * Doua pagini in aceeasi limba (dupa adresa). Fara marcaj si "/ro/" sunt aceeasi limba: site-urile
+ * romanesti au romana fara marcaj sau sub /ro/.
+ */
+export function sameLanguage(a: string, b: string): boolean {
+  return (languageOf(a) ?? 'ro') === (languageOf(b) ?? 'ro');
 }
 
 /** Forma unica a adresei unei pagini: fara #, fara parametri de urmarire, fara sesiune. */

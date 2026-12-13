@@ -23,11 +23,22 @@ export const BROWSER_CLOSE_TIMEOUT_MS = 10_000;
 export const BROWSER_CHANNELS = ['chrome', 'msedge', 'chromium'] as const;
 export type BrowserChannel = (typeof BROWSER_CHANNELS)[number];
 
+/**
+ * Chrome incearca singur varianta https a unei adrese http ("HTTPS-Upgrades") si, daca nu merge,
+ * revine la http cu o pagina de eroare a lui. Cererea https trece prin interceptarea noastra,
+ * care o opreste la redirectionare (le urmam noi, prin paznic), iar revenirea lui Chrome
+ * intrerupe navigarea noastra: site-urile cu adresa http (ex. umfiasi.ro, uaiasi.ro) nu se
+ * deschideau deloc. Fara aceasta incercare, pagina e ceruta exact cum a fost scrisa, iar
+ * redirectionarea spre https, daca exista, o face serverul (si o urmam noi).
+ */
+const BROWSER_ARGS = ['--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable'];
+
 export async function launchBrowser(channel: BrowserChannel): Promise<Browser> {
   return chromium.launch({
     headless: true,
     channel: channel === 'chromium' ? undefined : channel,
     timeout: BROWSER_LAUNCH_TIMEOUT_MS,
+    args: BROWSER_ARGS,
   });
 }
 

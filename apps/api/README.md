@@ -136,7 +136,10 @@ pornite) auditeaza pe rand o lista de site-uri prin aceleasi rute ca interfata
 
 1. citeste robots.txt cu numele nostru; daca pagina de start e interzisa, site-ul e sarit;
 2. porneste un audit cu accesibilitate + aspect, cel mult 6 pagini (pagina de start inclusa),
-   si alege paginile propuse automat (doar cele permise de robots.txt);
+   si alege paginile propuse automat (doar cele permise de robots.txt, in limba paginii de
+   start). Fiecare pagina e verificata intai cu o cerere usoara, fara browser (ruta
+   `page-check`): una care nu exista (404), cere autentificare sau duce pe alt site e inlocuita
+   cu urmatoarea pagina gasita, iar motivul ramane in rezultate (`skipped`);
 3. respecta `Crawl-delay` intre doua incarcari de pagina: dupa descoperire asteapta pauza, iar
    daca pauza e mai mare decat cea a worker-ului, scaneaza paginile una cate una, cu pauza;
    daca robots.txt nu poate fi citit, foloseste din prudenta o pauza de 10 s;
