@@ -145,10 +145,15 @@ export const DEFAULT_STUDY_OPTIONS: Omit<StudyOptions, 'sleep' | 'now' | 'log'> 
 };
 
 /**
- * Cate verificari usoare facem, cel mult, pe un site (paginile propuse + rezervele): destul cat
- * sa inlocuim cateva pagini stricate, fara sa trimitem prea multe cereri.
+ * Cate rezerve verificam, cel mult, pe un site, pe langa paginile propuse: destul cat sa
+ * inlocuim cateva pagini stricate, fara sa trimitem prea multe cereri.
  */
-export const MAX_CHECKS_PER_SITE = 15;
+export const MAX_RESERVE_CHECKS = 10;
+
+/** Cate verificari usoare facem, cel mult, pe un site: paginile propuse (fara start) + rezervele. */
+export function maxChecksFor(maxPages: number): number {
+  return Math.max(maxPages - 1, 0) + MAX_RESERVE_CHECKS;
+}
 
 /**
  * Pauza inainte de reluarea unei scanari esuate (secunde; cel putin Crawl-delay): o problema
@@ -338,8 +343,9 @@ export async function runSite(
     const urls = [startPage!];
     const seen = new Set([dedupeKey(startPage!)]);
     const queue = [...others, ...reserves];
+    const maxChecks = maxChecksFor(opts.maxPages);
     let checks = 0;
-    while (urls.length < proposed.length && queue.length > 0 && checks < MAX_CHECKS_PER_SITE) {
+    while (urls.length < proposed.length && queue.length > 0 && checks < maxChecks) {
       const url = queue.shift()!;
       await opts.sleep(checkPauseMs);
       checks++;

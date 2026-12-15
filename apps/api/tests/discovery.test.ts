@@ -150,6 +150,12 @@ describe('classifyLink', () => {
     expect(dedupeKey('https://a.ro/pagina/')).toBe(dedupeKey('https://a.ro/pagina'));
     expect(dedupeKey('https://a.ro/')).toBe('https://a.ro/');
   });
+
+  it('http si https pentru aceeasi adresa au aceeasi cheie (ex. UMF Iasi leaga ambele)', () => {
+    expect(dedupeKey('http://www.umfiasi.ro/ro')).toBe(dedupeKey('https://www.umfiasi.ro/ro'));
+    // Un port ales explicit ramane o alta adresa
+    expect(dedupeKey('http://a.ro:8080/x')).not.toBe(dedupeKey('https://a.ro:8080/x'));
+  });
 });
 
 describe('parseRobots', () => {

@@ -7,6 +7,7 @@ import {
   DEFAULT_STUDY_OPTIONS,
   emptyState,
   isTransientFailure,
+  maxChecksFor,
   parseSiteList,
   runSite,
   runStudy,
@@ -253,6 +254,26 @@ describe('runSite: verificarea paginilor inainte de alegere', () => {
       'https://uni.ro/a',
       'https://uni.ro/extra',
     ]);
+  });
+});
+
+describe('maxChecksFor', () => {
+  it('verifica paginile propuse (fara start) si inca cel mult 10 rezerve', async () => {
+    expect(maxChecksFor(6)).toBe(15);
+    expect(maxChecksFor(20)).toBe(29);
+    // Toate paginile stricate: se opreste dupa 2 propuse + 10 rezerve
+    const extra = Array.from({ length: 20 }, (_, i) => `https://uni.ro/r${i}`);
+    const checks = Object.fromEntries(
+      ['https://uni.ro/a', 'https://uni.ro/b', 'https://uni.ro/extra', ...extra].map((u) => [
+        u,
+        'NOT_FOUND',
+      ]),
+    );
+    const { api, checked } = fakeApi({ checks, extra });
+    const { opts } = testOptions();
+    const result = await runSite(api, SITE, { ...opts, maxPages: 3 });
+    expect(checked).toHaveLength(maxChecksFor(3));
+    expect(result.scans.map((s) => s.pageUrl)).toEqual(['https://uni.ro/']);
   });
 });
 

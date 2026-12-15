@@ -139,7 +139,8 @@ pornite) auditeaza pe rand o lista de site-uri prin aceleasi rute ca interfata
    si alege paginile propuse automat (doar cele permise de robots.txt, in limba paginii de
    start). Fiecare pagina e verificata intai cu o cerere usoara, fara browser (ruta
    `page-check`): una care nu exista (404), cere autentificare sau duce pe alt site e inlocuita
-   cu urmatoarea pagina gasita, iar motivul ramane in rezultate (`skipped`);
+   cu urmatoarea pagina gasita, iar motivul ramane in rezultate (`skipped`); cel mult paginile
+   propuse plus 10 rezerve verificate pe site;
 3. respecta `Crawl-delay` intre doua incarcari de pagina: dupa descoperire asteapta pauza, iar
    daca pauza e mai mare decat cea a worker-ului, scaneaza paginile una cate una, cu pauza;
    daca robots.txt nu poate fi citit, foloseste din prudenta o pauza de 10 s;

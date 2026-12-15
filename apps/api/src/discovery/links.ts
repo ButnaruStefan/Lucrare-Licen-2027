@@ -192,9 +192,15 @@ export function normalizePageUrl(url: URL): string {
   return copy.toString();
 }
 
-/** Cheia folosita la eliminarea dublurilor: /pagina si /pagina/ sunt aceeasi pagina. */
+/**
+ * Cheia folosita la eliminarea dublurilor: /pagina si /pagina/ sunt aceeasi pagina, la fel
+ * http://site.ro/pagina si https://site.ro/pagina (unele site-uri leaga ambele variante).
+ */
 export function dedupeKey(url: string): string {
   const copy = new URL(url);
+  if (copy.protocol === 'http:' && copy.port === '') {
+    copy.protocol = 'https:';
+  }
   if (copy.pathname.length > 1 && copy.pathname.endsWith('/')) {
     copy.pathname = copy.pathname.slice(0, -1);
   }
