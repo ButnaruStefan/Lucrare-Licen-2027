@@ -17,6 +17,9 @@
  *      depasit, eroare de retea, eroare 5xx a serverului) e reluata o singura data, dupa o pauza;
  *   5. salveaza starea dupa fiecare site (se poate relua).
  *
+ * Daca a cazut internetul, studiul asteapta sa revina si reface ce a esuat intre timp. Un site
+ * cu majoritatea paginilor esuate la navigare e notat 'failed', deci e refacut la reluare.
+ *
  * Crawl-delay (pauza ceruta de site, in secunde) e respectat intre doua incarcari de pagina:
  * dupa descoperire asteptam pauza; daca site-ul cere o pauza mai mare decat cea a workerului,
  * auditul scaneaza doar pagina de start, iar restul paginilor sunt scanate pe rand, cu pauza.
@@ -48,6 +51,8 @@ export interface StudyScan {
   errorCode?: string;
   /** Pentru o reincercare: prima scanare, cea esuata, si codul ei de eroare. */
   retryOf?: { scanId: string; errorCode: string | null };
+  /** Pus de mana in fisierul de stare: scanarea trebuie refacuta la reluare (date incomplete). */
+  redo?: boolean;
 }
 
 export type SiteOutcome =
@@ -97,6 +102,8 @@ export interface StudyScanView {
 
 /** API-ul W4A, vazut de studiu. Implementarea reala e in `http-api.ts`. */
 export interface StudyApi {
+  /** Daca avem internet (verificat pe servicii publice, nu pe site-urile studiate). */
+  isOnline(): Promise<boolean>;
   /** Creeaza proiectul sau, daca exista deja pentru site, returneaza id-ul celui existent. */
   ensureProject(name: string, baseUrl: string): Promise<string>;
   startAudit(projectId: string, startUrl: string, maxPages: number): Promise<string>;
@@ -127,9 +134,11 @@ export interface StudyOptions {
   workerPauseSec: number;
   /** Pauza folosita daca robots.txt nu poate fi citit (prudenta). */
   unknownDelaySec: number;
-  /** Cat asteptam o etapa (descoperire, scanari) inainte sa renuntam. */
+  /** Cat asteptam, cel putin, o etapa (descoperire, scanari) inainte sa renuntam. */
   timeoutMs: number;
   pollMs: number;
+  /** Cat de des verificam daca a revenit internetul. */
+  offlinePollMs: number;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
   log: (message: string) => void;
@@ -142,6 +151,7 @@ export const DEFAULT_STUDY_OPTIONS: Omit<StudyOptions, 'sleep' | 'now' | 'log'> 
   unknownDelaySec: 10,
   timeoutMs: 20 * 60_000,
   pollMs: 3_000,
+  offlinePollMs: 30_000,
 };
 
 /**
@@ -154,6 +164,12 @@ export const MAX_RESERVE_CHECKS = 10;
 export function maxChecksFor(maxPages: number): number {
   return Math.max(maxPages - 1, 0) + MAX_RESERVE_CHECKS;
 }
+
+/**
+ * Cat asteptam scanarile unui audit, pentru fiecare pagina: pe site-urile cu pagini grele o
+ * scanare dureaza in medie un minut si ajunge la doua, deci 20 de pagini trec de 20 de minute.
+ */
+export const SCAN_WAIT_PER_PAGE_MS = 3 * 60_000;
 
 /**
  * Pauza inainte de reluarea unei scanari esuate (secunde; cel putin Crawl-delay): o problema
@@ -178,6 +194,25 @@ export function isTransientFailure(scan: StudyScanView): boolean {
     default:
       return true;
   }
+}
+
+/**
+ * Daca nu avem internet, asteapta sa revina (oricat). Intoarce true daca a fost nevoie sa
+ * astepte: ce tocmai a esuat a esuat, probabil, din cauza noastra si trebuie refacut.
+ */
+async function waitOnline(api: StudyApi, opts: StudyOptions): Promise<boolean> {
+  if (await api.isOnline()) return false;
+  opts.log('Fara internet: astept sa revina (Ctrl+C opreste studiul).');
+  do await opts.sleep(opts.offlinePollMs);
+  while (!(await api.isOnline()));
+  opts.log('Internetul a revenit, continui.');
+  return true;
+}
+
+/** Majoritatea paginilor nu s-au putut deschide deloc: auditul nu spune nimic despre site. */
+function mostlyUnreachable(scans: StudyScan[]): boolean {
+  const unreachable = scans.filter((s) => s.errorCode === 'NAVIGATION_FAILED').length;
+  return unreachable > scans.length / 2;
 }
 
 class StudyTimeoutError extends Error {}
@@ -238,7 +273,32 @@ async function waitScan(
 }
 
 /**
- * Reia, o singura data, scanarile esuate dintr-o cauza trecatoare. Reincercarea ia locul
+ * Scaneaza separat o pagina. Daca scanarea esueaza si intre timp a cazut internetul, asteapta
+ * sa revina si o ia de la capat, dupa pauza.
+ */
+async function scanOnline(
+  api: StudyApi,
+  projectId: string,
+  pageUrl: string,
+  pauseMs: number,
+  opts: StudyOptions,
+): Promise<StudyScan> {
+  for (;;) {
+    await waitOnline(api, opts);
+    try {
+      const scanId = await api.startScan(projectId, pageUrl);
+      const scan = await waitScan(api, scanId, pageUrl, opts);
+      if (scan.status === 'completed' || !(await waitOnline(api, opts))) return scan;
+    } catch (err) {
+      if (!(await waitOnline(api, opts))) throw err;
+    }
+    await opts.sleep(pauseMs);
+  }
+}
+
+/**
+ * Reia, o singura data, scanarile esuate dintr-o cauza trecatoare (o reincercare esuata fiindca
+ * a cazut internetul nu se numara). Reincercarea ia locul
  * scanarii esuate in lista (o pagina = o intrare), cu `retryOf` spre prima incercare.
  * O problema la reincercare (ex. serverul W4A nu raspunde) lasa scanarea esuata asa cum era.
  */
@@ -255,14 +315,14 @@ async function retryFailed(
     try {
       const view = await api.getScan(scan.scanId);
       const failed = { scanId: scan.scanId, errorCode: view.errorCode ?? null };
+      scans[i] = { ...scan, errorCode: failed.errorCode ?? 'UNKNOWN' };
       if (!isTransientFailure(view)) {
-        scans[i] = { ...scan, errorCode: failed.errorCode ?? 'UNKNOWN' };
         continue;
       }
       await opts.sleep(pauseMs);
       opts.log(`${site.code} reincerc: ${scan.pageUrl} (${failed.errorCode ?? 'fara cod'})`);
-      const scanId = await api.startScan(projectId, scan.pageUrl);
-      scans[i] = { ...(await waitScan(api, scanId, scan.pageUrl, opts)), retryOf: failed };
+      const again = await scanOnline(api, projectId, scan.pageUrl, pauseMs, opts);
+      scans[i] = { ...again, retryOf: failed };
     } catch (err) {
       opts.log(`${site.code} reincercare ${scan.pageUrl}: ${String(err)}`);
     }
@@ -275,7 +335,8 @@ async function readRobots(
   origin: string,
   opts: StudyOptions,
 ): Promise<{ rules: RobotsRules; delay: number | null }> {
-  const text = await api.fetchRobots(origin);
+  let text = await api.fetchRobots(origin);
+  if (text === 'error' && (await waitOnline(api, opts))) text = await api.fetchRobots(origin);
   if (text === 'error') return { rules: NO_ROBOTS_RULES, delay: opts.unknownDelaySec };
   const rules = text === null ? NO_ROBOTS_RULES : parseRobots(text);
   return { rules, delay: rules.crawlDelay };
@@ -349,7 +410,14 @@ export async function runSite(
       const url = queue.shift()!;
       await opts.sleep(checkPauseMs);
       checks++;
-      const check = await api.checkPage(auditId, url);
+      let check = await api.checkPage(auditId, url);
+      if (
+        !check.ok &&
+        (check.reason === 'UNREACHABLE' || check.reason === 'TIMEOUT') &&
+        (await waitOnline(api, opts))
+      ) {
+        check = await api.checkPage(auditId, url);
+      }
       if (!check.ok) {
         skipped.push({ url, reason: check.reason });
         continue;
@@ -373,7 +441,7 @@ export async function runSite(
         return audit.status === 'completed' || audit.status === 'failed' ? audit : undefined;
       },
       'scanarea paginilor',
-      opts,
+      { ...opts, timeoutMs: Math.max(opts.timeoutMs, urls.length * SCAN_WAIT_PER_PAGE_MS) },
     );
     const scans: StudyScan[] = [];
     for (const page of done.pages) {
@@ -385,17 +453,54 @@ export async function runSite(
     // Site-urile cu pauza mare: restul paginilor, pe rand, cu pauza intre ele.
     for (const pageUrl of rest) {
       await opts.sleep(pauseMs);
-      const scanId = await api.startScan(projectId, pageUrl);
-      scans.push(await waitScan(api, scanId, pageUrl, opts));
+      scans.push(await scanOnline(api, projectId, pageUrl, pauseMs, opts));
     }
 
     // Scanarile esuate dintr-o cauza trecatoare: inca o incercare, dupa pauza.
     const retryPauseMs = Math.max(delay ?? 0, RETRY_PAUSE_SEC) * 1000;
     await retryFailed(api, site, projectId, scans, retryPauseMs, opts);
 
+    if (mostlyUnreachable(scans)) {
+      const reason = 'majoritatea paginilor nu s-au putut deschide';
+      return finish({ status: 'failed', reason }, scans);
+    }
     return finish({ status: 'done', projectId, auditId, crawlDelay: delay }, scans);
   } catch (err) {
     return finish({ status: 'failed', reason: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * Reface scanarile marcate `redo` in fisierul de stare. Cea noua ia locul celei vechi, notata in
+ * `retryOf`; repetarile vechi ies din rezultate, fiindca se refera la scanarea inlocuita. Daca
+ * noua scanare esueaza, ramane cea veche, cu tot cu marcaj.
+ */
+async function redoMarked(
+  api: StudyApi,
+  state: StudyState,
+  opts: StudyOptions,
+  save: (state: StudyState) => Promise<void>,
+): Promise<void> {
+  for (const site of Object.values(state.sites)) {
+    if (site.status !== 'done') continue;
+    const pauseMs = Math.max(site.crawlDelay ?? 0, opts.workerPauseSec) * 1000;
+    for (const [i, scan] of site.scans.entries()) {
+      if (!scan.redo) continue;
+      await opts.sleep(pauseMs);
+      try {
+        const again = await scanOnline(api, site.projectId, scan.pageUrl, pauseMs, opts);
+        opts.log(`${site.code} refacuta: ${scan.pageUrl} (${again.errorCode ?? 'ok'})`);
+        if (again.status !== 'completed') continue;
+        site.scans[i] = {
+          ...again,
+          retryOf: { scanId: scan.scanId, errorCode: scan.errorCode ?? null },
+        };
+        delete state.repeats[scan.scanId];
+        await save(state);
+      } catch (err) {
+        opts.log(`${site.code} refacere ${scan.pageUrl}: ${String(err)}`);
+      }
+    }
   }
 }
 
@@ -420,8 +525,7 @@ export async function runRepeats(
         await opts.sleep(pauseMs);
         let result: StudyScan;
         try {
-          const scanId = await api.startScan(site.projectId, scan.pageUrl);
-          result = await waitScan(api, scanId, scan.pageUrl, opts);
+          result = await scanOnline(api, site.projectId, scan.pageUrl, pauseMs, opts);
         } catch (err) {
           opts.log(`${site.code} repetare ${scan.pageUrl}: ${String(err)}`);
           break;
@@ -435,8 +539,8 @@ export async function runRepeats(
 }
 
 /**
- * Dupa atatea site-uri noi esuate la rand, studiul se opreste: cel mai probabil a cazut
- * conexiunea la internet sau serverul W4A, iar restul listei ar fi marcat degeaba ca esuat.
+ * Dupa atatea site-uri noi esuate la rand, studiul se opreste: cel mai probabil nu mai raspunde
+ * serverul W4A (la internet cazut asteapta), iar restul listei ar fi marcat degeaba ca esuat.
  */
 export const MAX_FAILED_IN_ROW = 3;
 
@@ -457,7 +561,13 @@ export async function runStudy(
     const previous = state.sites[site.code];
     if (previous && previous.status !== 'failed') continue;
     opts.log(`${site.code} ${site.url}`);
-    const result = await runSite(api, site, opts);
+    await waitOnline(api, opts);
+    let result = await runSite(api, site, opts);
+    // Esuat fiindca a cazut internetul: il refacem dupa ce revine
+    while (result.status === 'failed' && (await waitOnline(api, opts))) {
+      opts.log(`${site.code}: refac site-ul`);
+      result = await runSite(api, site, opts);
+    }
     state.sites[site.code] = result;
     opts.log(
       `${site.code}: ${result.status}${'reason' in result ? ` (${result.reason})` : ''}, ${result.scans.length} scanari`,
@@ -472,6 +582,7 @@ export async function runStudy(
       return { state, stopped: true };
     }
   }
+  await redoMarked(api, state, opts, save);
   await runRepeats(api, state, opts, save);
   return { state, stopped: false };
 }

@@ -131,7 +131,9 @@ export async function checkPage(start: string, options: PageCheckOptions): Promi
       );
     }
     const check = await checkUrl(current, options.guard);
-    if (!check.ok) return fail('UNSAFE_URL', check.message);
+    if (!check.ok) {
+      return fail(check.reason === 'DNS_FAILED' ? 'UNREACHABLE' : 'UNSAFE_URL', check.message);
+    }
 
     let head: Head;
     try {

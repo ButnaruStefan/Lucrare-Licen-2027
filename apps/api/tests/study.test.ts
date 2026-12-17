@@ -30,6 +30,8 @@ interface FakeOptions {
   discoveryFails?: boolean;
   /** Esecurile scanarilor, pe adresa, in ordinea incercarilor (ex. HTTP_ERROR:503). */
   failures?: Record<string, string[]>;
+  /** Raspunsurile la „avem internet?”, in ordine; dupa ele, da. */
+  online?: boolean[];
 }
 
 /** API simulat: descoperirea si scanarile se termina la a doua citire. */
@@ -59,7 +61,11 @@ function fakeApi(options: FakeOptions = {}) {
     return id;
   };
 
+  const online = [...(options.online ?? [])];
   const api: StudyApi = {
+    async isOnline() {
+      return online.shift() ?? true;
+    },
     async ensureProject() {
       calls.push('project');
       return 'p1';
@@ -336,6 +342,105 @@ describe('runSite: reincercarea scanarilor esuate', () => {
   });
 });
 
+describe('runSite: limita de timp a scanarilor', () => {
+  /** Auditul cu 20 de pagini se termina abia dupa `minutes` minute de la alegerea paginilor. */
+  async function auditLasting(minutes: number) {
+    const extra = Array.from({ length: 17 }, (_, i) => `https://uni.ro/p${i}`);
+    const { api } = fakeApi({ extra });
+    const { opts } = testOptions();
+    const getAudit = api.getAudit.bind(api);
+    const selectPages = api.selectPages.bind(api);
+    let selectedAt: number | null = null;
+    api.selectPages = async (...args) => {
+      selectedAt = opts.now();
+      return selectPages(...args);
+    };
+    api.getAudit = async (id) => {
+      const audit = await getAudit(id);
+      for (const page of audit.discovery?.pages ?? [])
+        if (!page.robotsBlocked) page.proposed = true;
+      const running = selectedAt !== null && opts.now() < selectedAt + minutes * 60_000;
+      return running ? { ...audit, status: 'scanning' } : audit;
+    };
+    return runSite(api, SITE, { ...opts, maxPages: 22 });
+  }
+
+  it('creste cu numarul de pagini: 22 de pagini grele nu depasesc limita in 25 de minute', async () => {
+    const result = await auditLasting(25);
+    expect(result.status).toBe('done');
+    expect(result.scans).toHaveLength(22);
+  });
+
+  it('un audit blocat e abandonat pana la urma', async () => {
+    const result = await auditLasting(24 * 60);
+    expect(result).toMatchObject({ status: 'failed', reason: 'timp depasit: scanarea paginilor' });
+  });
+});
+
+describe('internetul cazut', () => {
+  it('asteapta sa revina inainte de un site, fara sa ceara nimic intre timp', async () => {
+    const { api, calls } = fakeApi({ online: [false, false, false] });
+    const { opts, sleeps } = testOptions();
+    const { state } = await runStudy(api, [SITE], emptyState(), opts, async () => {});
+    expect(sleeps.slice(0, 3)).toEqual([30_000, 30_000, 30_000]);
+    expect(calls.filter((c) => c === 'project')).toHaveLength(1);
+    expect(state.sites['U.01.']).toMatchObject({ status: 'done' });
+  });
+
+  it('un site esuat fiindca a cazut internetul e refacut si nu opreste studiul', async () => {
+    const { api } = fakeApi({ online: [true, false] });
+    const startAudit = api.startAudit.bind(api);
+    let attempts = 0;
+    api.startAudit = async (...args) => {
+      if (++attempts === 1) throw new Error('400 Domeniul nu a putut fi gasit');
+      return startAudit(...args);
+    };
+    const { opts } = testOptions();
+    const { state, stopped } = await runStudy(api, [SITE], emptyState(), opts, async () => {});
+    expect(attempts).toBe(2);
+    expect(stopped).toBe(false);
+    expect(state.sites['U.01.']).toMatchObject({ status: 'done' });
+  });
+
+  it('o reincercare esuata cat timp nu era internet nu se numara', async () => {
+    const { api, calls } = fakeApi({
+      failures: { 'https://uni.ro/a': ['NAVIGATION_FAILED', 'NAVIGATION_FAILED'] },
+      // inaintea reincercarii da; dupa esec nu, apoi revine
+      online: [true, false],
+    });
+    const result = await runSite(api, SITE, testOptions().opts);
+    expect(calls.filter((c) => c === 'scan https://uni.ro/a')).toHaveLength(2);
+    expect(result.scans[1]).toMatchObject({ status: 'completed', retryOf: { scanId: 's2' } });
+  });
+
+  it('o pagina verificata cat timp nu era internet e verificata din nou, nu inlocuita', async () => {
+    const { api } = fakeApi({ online: [false] });
+    const checkPage = api.checkPage.bind(api);
+    let first = true;
+    api.checkPage = async (...args) => {
+      if (!first) return checkPage(...args);
+      first = false;
+      return { ok: false, reason: 'UNREACHABLE' };
+    };
+    const result = await runSite(api, SITE, testOptions().opts);
+    expect(result.scans.map((s) => s.pageUrl)).toEqual(PAGES);
+    expect(result.skipped).toBeUndefined();
+  });
+
+  it('majoritatea paginilor nedeschise: site esuat, refacut la reluare', async () => {
+    const twice = ['NAVIGATION_FAILED', 'NAVIGATION_FAILED'];
+    const { api } = fakeApi({
+      failures: { 'https://uni.ro/a': [...twice], 'https://uni.ro/b': [...twice] },
+    });
+    const { opts } = testOptions();
+    const { state } = await runStudy(api, [SITE], emptyState(), opts, async () => {});
+    expect(state.sites['U.01.']).toMatchObject({ status: 'failed' });
+    expect(state.sites['U.01.']!.scans).toHaveLength(3);
+    const again = await runStudy(fakeApi().api, [SITE], state, opts, async () => {});
+    expect(again.state.sites['U.01.']).toMatchObject({ status: 'done' });
+  });
+});
+
 describe('isTransientFailure', () => {
   it('da pentru timp depasit, navigare esuata, 408, 429, 5xx si erori fara cod', () => {
     expect(isTransientFailure({ status: 'failed', errorCode: 'NAVIGATION_TIMEOUT' })).toBe(true);
@@ -422,6 +527,44 @@ describe('runStudy', () => {
     expect(again.stopped).toBe(false);
     expect(Object.keys(again.state.sites)).toHaveLength(4);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('scanarile marcate pentru refacere', () => {
+  async function markedState(failures?: Record<string, string[]>) {
+    const rotations = { 'https://uni.ro/a': 2 };
+    const { api, calls } = fakeApi({ rotations });
+    const { opts } = testOptions();
+    const { state } = await runStudy(api, [SITE], emptyState(), opts, async () => {});
+    const old = state.sites['U.01.']!.scans[1]!;
+    old.redo = true;
+    calls.length = 0;
+    if (failures) {
+      const getScan = api.getScan.bind(api);
+      api.getScan = async (id) => {
+        await getScan(id);
+        return { status: 'failed', errorCode: 'SCAN_TIMEOUT' };
+      };
+    }
+    await runStudy(api, [SITE], state, opts, async () => {});
+    return { state, old, calls };
+  }
+
+  it('reface doar pagina marcata si repetarile ei', async () => {
+    const { state, old, calls } = await markedState();
+    const fresh = state.sites['U.01.']!.scans[1]!;
+    expect(fresh).toMatchObject({ status: 'completed', retryOf: { scanId: old.scanId } });
+    expect(fresh.redo).toBeUndefined();
+    expect(calls).toEqual(Array(3).fill('scan https://uni.ro/a'));
+    expect(Object.keys(state.repeats)).toEqual([fresh.scanId]);
+    expect(state.repeats[fresh.scanId]).toHaveLength(2);
+  });
+
+  it('daca refacerea esueaza, ramane scanarea veche, tot marcata', async () => {
+    const { state, old } = await markedState({});
+    expect(state.sites['U.01.']!.scans[1]).toEqual(old);
+    expect(old.redo).toBe(true);
+    expect(state.repeats[old.scanId]).toHaveLength(2);
   });
 });
 

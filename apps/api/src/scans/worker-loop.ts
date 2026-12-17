@@ -35,6 +35,14 @@ import { claimNextScan, failScan, failStaleScans, type ClaimedScan } from './que
 /** Rezerva ceasului de paza peste limita normala a scanarii. */
 export const WATCHDOG_GRACE_MS = 30_000;
 
+/**
+ * Limita implicita a ceasului de paza: limita scanarii (cu timpul verificarii aspectului, daca e
+ * ceruta) + rezerva. Trebuie sa fie mereu peste limita din `processScan`.
+ */
+export function defaultWatchdogMs(config: ClaimedScan['config']): number {
+  return defaultScanTimeLimitMs(config.timeoutMs, config.checks.layout) + WATCHDOG_GRACE_MS;
+}
+
 /** Cat de des cautam scanari ramase "running" prea mult. */
 export const STALE_CHECK_INTERVAL_MS = 60_000;
 
@@ -116,9 +124,7 @@ export async function runWorkerIteration(deps: WorkerLoopDeps): Promise<Iteratio
     logger.info({ scanId: scan.id, pageUrl: scan.pageUrl }, 'Scanare preluata');
 
     // 3. Procesarea, sub ceasul de paza.
-    const limitMs =
-      deps.watchdogMs?.('scan') ??
-      defaultScanTimeLimitMs(scan.config.timeoutMs) + WATCHDOG_GRACE_MS;
+    const limitMs = deps.watchdogMs?.('scan') ?? defaultWatchdogMs(scan.config);
     const result = await raceWithWatchdog(
       deps.process(ready.browser, ready.version, scan),
       limitMs,

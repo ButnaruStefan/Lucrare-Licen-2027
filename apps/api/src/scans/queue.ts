@@ -80,6 +80,9 @@ function isTransactionStartTimeout(err: unknown): boolean {
  * Tranzactia ramane foarte scurta, chiar pe un calculator incarcat. Identificatorii (UUID) sunt
  * generati aici, ca elementele sa poata fi legate de rezultatul lor inainte de scriere.
  *
+ * O scanare deja marcata esuata (ex. oprita de ceasul de paza) ramane esuata: datele venite dupa
+ * inchiderea browserului pot fi incomplete.
+ *
  * Daca baza de date nu ofera la timp o conexiune (cod P2028), salvarea mai e incercata o data.
  */
 export async function completeScan(db: Database, scanId: string, data: CompletedScanData) {
@@ -88,6 +91,12 @@ export async function completeScan(db: Database, scanId: string, data: Completed
   const save = () =>
     db.$transaction(
       async (tx) => {
+        // blocheaza randul scanarii pana la sfarsitul tranzactiei; o scanare esuata nu e atinsa
+        const open = await tx.scan.updateMany({
+          where: { id: scanId, status: { not: 'failed' } },
+          data: { status: 'completed' },
+        });
+        if (open.count === 0) return;
         // in tabela ruleResult adaugam mai multe randuri
         await tx.ruleResult.createMany({
           data: ruleRows.map(({ id, result }) => ({

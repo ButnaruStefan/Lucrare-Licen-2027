@@ -343,6 +343,8 @@ export async function openGuardedPage<T>(
   const blockedRequests: string[] = [];
   /** Motivul pentru care navigarea paginii principale a fost blocata (daca a fost). */
   let mainNavigationBlocked: string | null = null;
+  // Un domeniu negasit (DNS) e o navigare esuata, nu o adresa periculoasa
+  let blockedCode: 'UNSAFE_URL' | 'NAVIGATION_FAILED' = 'UNSAFE_URL';
   /** Unde vrea serverul sa redirectioneze pagina principala (o urmam noi, pas cu pas). */
   let pendingMainRedirect: string | null = null;
 
@@ -378,7 +380,10 @@ export async function openGuardedPage<T>(
       const check = await guard(url);
       if (!check.ok) {
         blockedRequests.push(url); //punem intr-un array URL-urile blocate pt diagnostic
-        if (isMainNavigation) mainNavigationBlocked = check.message;
+        if (isMainNavigation) {
+          mainNavigationBlocked = check.message;
+          blockedCode = check.reason === 'DNS_FAILED' ? 'NAVIGATION_FAILED' : 'UNSAFE_URL';
+        }
         return route.abort('blockedbyclient'); //punem intr-un alt array motivul pt care a fost blocata cererea
       }
 
@@ -442,7 +447,7 @@ export async function openGuardedPage<T>(
         } catch (err) {
           const finalUrl = page.url() === 'about:blank' ? null : page.url();
           if (mainNavigationBlocked) {
-            return fail('UNSAFE_URL', mainNavigationBlocked, finalUrl, null, blockedRequests);
+            return fail(blockedCode, mainNavigationBlocked, finalUrl, null, blockedRequests);
           }
           if (pendingMainRedirect) {
             if (hop >= MAX_REDIRECTS) {
@@ -516,7 +521,7 @@ export async function openGuardedPage<T>(
 
     // Pagina a incercat, din JavaScript, sa navigheze spre o adresa interzisa.
     if (mainNavigationBlocked) {
-      return fail('UNSAFE_URL', mainNavigationBlocked, page.url(), httpStatus, blockedRequests);
+      return fail(blockedCode, mainNavigationBlocked, page.url(), httpStatus, blockedRequests);
     }
 
     const value = await use({ page, context, httpStatus });

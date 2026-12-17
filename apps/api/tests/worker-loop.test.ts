@@ -9,7 +9,9 @@ import type { Browser } from 'playwright';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scanConfigSchema } from '@ro-a11y/shared';
 import { createLogger } from '../src/lib/logger';
+import { defaultScanTimeLimitMs } from '../src/scans/process-scan';
 import {
+  defaultWatchdogMs,
   runWorkerIteration,
   sweepStaleScans,
   type BrowserManager,
@@ -54,6 +56,17 @@ async function queueScan() {
     },
   });
 }
+
+describe('defaultWatchdogMs', () => {
+  it('e mereu peste limita scanarii, si cand se verifica aspectul', () => {
+    for (const layout of [false, true]) {
+      const config = scanConfigSchema.parse({ checks: { accessibility: true, layout } });
+      expect(defaultWatchdogMs(config)).toBeGreaterThan(
+        defaultScanTimeLimitMs(config.timeoutMs, layout),
+      );
+    }
+  });
+});
 
 describe('runWorkerIteration', () => {
   it('fara scanari in coada: raspunde "idle"', async () => {

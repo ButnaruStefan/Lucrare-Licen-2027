@@ -125,6 +125,26 @@ describe('failScan si failStaleScans', () => {
 });
 
 describe('completeScan', () => {
+  it('nu atinge o scanare deja marcata esuata (oprita de ceasul de paza)', async () => {
+    const project = await createProject();
+    const scan = await testDb.scan.create({
+      data: { projectId: project.id, pageUrl: 'https://exemplu.ro/', config, status: 'running' },
+    });
+    await failScan(testDb, scan.id, { errorCode: 'SCAN_TIMEOUT', errorMessage: 'oprita' });
+    await completeScan(testDb, scan.id, {
+      raw: null,
+      results: [],
+      layout: { result: null, error: 'browserul a fost inchis' },
+      finalUrl: 'https://exemplu.ro/',
+      httpStatus: 200,
+      engineVersion: null,
+      browserVersion: 'Chrome test',
+    });
+    const row = await testDb.scan.findUniqueOrThrow({ where: { id: scan.id } });
+    expect(row).toMatchObject({ status: 'failed', errorCode: 'SCAN_TIMEOUT' });
+    expect(await testDb.scanLayout.count({ where: { scanId: scan.id } })).toBe(0);
+  });
+
   it('reincearca o data daca baza de date nu ofera la timp o conexiune (P2028)', async () => {
     const project = await createProject();
     const scan = await testDb.scan.create({

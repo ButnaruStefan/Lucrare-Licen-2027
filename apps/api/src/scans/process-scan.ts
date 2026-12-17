@@ -113,7 +113,11 @@ export async function processScan(
       const { precheck } = inspection; // precheck este rezultatul verificarii adresei de catre paznic
       log.warn({ reason: precheck.reason }, 'Adresa respinsa de paznic');
       // marcam scanarea ca esuata in baza de date
-      await failScan(db, scan.id, { errorCode: 'UNSAFE_URL', errorMessage: precheck.message });
+      // Un domeniu negasit (ex. a cazut internetul) nu e o adresa periculoasa, ci o navigare esuata
+      await failScan(db, scan.id, {
+        errorCode: precheck.reason === 'DNS_FAILED' ? 'NAVIGATION_FAILED' : 'UNSAFE_URL',
+        errorMessage: precheck.message,
+      });
       // browserHealthy este true pentru ca nu s-a blocat browserul (doar a respins o cerere)
       return { browserHealthy: true };
     }

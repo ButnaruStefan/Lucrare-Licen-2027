@@ -17,6 +17,7 @@
     "db:seed": "npm run db:seed -w @ro-a11y/api",
     "db:studio": "npm run db:studio -w @ro-a11y/api",
     "studiu": "npm run studiu -w @ro-a11y/api --",
+    "studiu:rezumat": "npm run studiu:rezumat -w @ro-a11y/api --",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "format": "prettier --write .",

@@ -5,6 +5,7 @@
  * Folosit de `src/study.ts`. Studiul trece prin aceleasi rute ca interfata, deci prin aceleasi
  * verificari (adrese sigure, robots.txt la descoperire, coada de joburi).
  */
+import { connect } from 'node:net';
 import { checkUrl } from '../safety/url-guard';
 import { ROBOTS_USER_AGENT } from '../discovery/robots';
 import type { StudyApi, StudyAuditView, StudyScanView } from './study';
@@ -13,6 +14,25 @@ import type { StudyApi, StudyAuditView, StudyScanView } from './study';
 const STUDY_USER_AGENT = `${ROBOTS_USER_AGENT}-studiu/0.1 (audit de accesibilitate)`;
 const ROBOTS_TIMEOUT_MS = 10_000;
 const MAX_ROBOTS_BYTES = 512 * 1024;
+
+/** Servicii DNS publice, mereu pornite: daca niciunul nu raspunde, nu avem internet. */
+const ONLINE_HOSTS = ['one.one.one.one', 'dns.google'];
+const ONLINE_TIMEOUT_MS = 5_000;
+
+/** Doar deschide si inchide o conexiune (cauta domeniul, apoi portul 443); nu trimite date. */
+function canConnect(host: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port: 443 });
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), ONLINE_TIMEOUT_MS);
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
 
 class ApiError extends Error {
   constructor(
@@ -47,6 +67,9 @@ export function createHttpStudyApi(apiBase: string): StudyApi {
   }
 
   return {
+    async isOnline() {
+      return (await Promise.all(ONLINE_HOSTS.map(canConnect))).includes(true);
+    },
     async ensureProject(name, baseUrl) {
       try {
         const project = await call<{ id: string }>('POST', '/api/v1/projects', { name, baseUrl });

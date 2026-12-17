@@ -124,13 +124,44 @@ describe('pagina de start', () => {
     await dark.close();
   });
 
-  it('meniul are legaturile "Proiecte" si "Despre si limitari"; logo-ul duce acasa', async () => {
+  it('meniul are legaturile "Proiecte", "Studiu empiric" si "Despre si limitari"; logo-ul duce acasa', async () => {
     await mockApi(page);
     await page.goto(`${baseUrl}/despre`);
     const nav = page.getByRole('navigation', { name: 'Navigare principală' });
-    expect(await nav.getByRole('link').allInnerTexts()).toEqual(['Proiecte', 'Despre și limitări']);
+    expect(await nav.getByRole('link').allInnerTexts()).toEqual([
+      'Proiecte',
+      'Studiu empiric',
+      'Despre și limitări',
+    ]);
     await page.getByRole('link', { name: 'W4A, Web For All: pagina principală' }).click();
     await page.waitForURL(`${baseUrl}/`);
+  });
+});
+
+describe('studiul empiric', () => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    it(`din meniu se ajunge la rezultate, fara probleme de accesibilitate (${colorScheme})`, async () => {
+      await page.emulateMedia({ colorScheme });
+      await mockApi(page);
+      await page.goto(`${baseUrl}/proiecte`);
+      await page.getByRole('link', { name: 'Studiu empiric' }).click();
+      await page.getByRole('heading', { level: 1, name: 'Studiu empiric' }).waitFor();
+      await page.getByRole('heading', { level: 2, name: 'Cele mai frecvente probleme' }).waitFor();
+      for (const summary of await page.locator('summary').all()) await summary.click();
+      await animationsFinished();
+      expect(await axeViolations()).toEqual([]);
+    });
+  }
+
+  it('pe un ecran de 320 px pagina nu se deruleaza pe orizontala', async () => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await mockApi(page);
+    await page.goto(`${baseUrl}/studiu`);
+    await page.getByRole('heading', { level: 1, name: 'Studiu empiric' }).waitFor();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
   });
 });
 

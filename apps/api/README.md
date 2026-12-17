@@ -152,49 +152,56 @@ pornite) auditeaza pe rand o lista de site-uri prin aceleasi rute ca interfata
    singur (un carusel: `rotations` > 0 in `scan_layouts`) e scanata inca de 2 ori, ca sa se vada
    cat variaza rezultatul de la o rulare la alta.
 
+Daca a cazut internetul, studiul asteapta sa revina (verifica la 30 s, pe servicii DNS publice),
+apoi reface ce a esuat intre timp. Un site cu majoritatea paginilor nedeschise e notat `failed`.
+
+O scanare marcata de mana cu `"redo": true` in fisierul de stare e refacuta la reluare, impreuna cu
+repetarile ei.
+
 Starea se salveaza dupa fiecare site si fiecare repetare; daca studiul e oprit, aceeasi comanda
 continua de unde a ramas (site-urile esuate sunt reincercate).
 
 ## Continut
 
-| Cale                              | Rol                                                                                                       |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `src/index.ts`                    | Pornirea API-ului: citeste configurarea, conecteaza DB, porneste serverul                                 |
-| `src/worker.ts`                   | Pornirea worker-ului: porneste browserul, preia scanarile din coada si le proceseaza                      |
-| `src/study.ts`                    | Comanda studiului empiric (`npm run studiu`): lista de site-uri, fisierul de stare                        |
-| `src/study/`                      | Logica studiului (`study.ts`, testabila cu un API simulat) si cererile HTTP reale (`http-api.ts`)         |
-| `src/app.ts`                      | Construieste aplicatia Express (middleware + rute). Separat de pornire, pentru teste                      |
-| `src/config/env.ts`               | Valideaza variabilele din `.env` la pornire                                                               |
-| `src/db/prisma.ts`                | Conexiunea la PostgreSQL prin Prisma                                                                      |
-| `src/lib/logger.ts`               | Loguri structurate (Pino), cu date sensibile ascunse                                                      |
-| `src/lib/validation.ts`           | Valideaza datele primite; la eroare raspunde 400 cu lista campurilor gresite                              |
-| `src/middleware/`                 | Functii care ruleaza pentru fiecare cerere (ID, loguri, erori)                                            |
-| `src/routes/`                     | Endpointurile API, pe domenii (`health`, `projects`, `legal-profile`, `scans`, `manual-checks`, `audits`) |
-| `src/safety/url-guard.ts`         | Paznicul adreselor (protectie SSRF), folosit in API si pentru fiecare cerere a browserului                |
-| `src/safety/page-check.ts`        | Verifica daca o pagina adaugata manual intr-un audit exista (prin paznic, IP verificat la conectare)      |
-| `src/scanner/browser.ts`          | Pornirea browserului (Chrome instalat, Edge sau Chromium), cu limite de timp                              |
-| `src/scanner/page-scan.ts`        | Deschiderea sigura a unei pagini (`openGuardedPage`) si scanarea ei cu axe-core                           |
-| `src/scanner/capture.ts`          | Parcurge pagina ecran cu ecran: captura (WebP) si pozitia elementelor, pentru harta                       |
-| `src/scanner/page-facts.ts`       | Numara ce contine pagina (imagini, campuri de formular, titluri), pentru verificarea manuala              |
-| `src/scanner/contrast-recheck.ts` | Re-verifica pe ecran contrastul elementelor semnalate (sectiuni estompate la derulare)                    |
-| `src/scanner/layout-audit.ts`     | Verificarea aspectului: latimile, masuratorile, semnalele si capturile decupate                           |
-| `src/scanner/layout-model.ts`     | Scripturile rulate in pagina pentru aspect (masurarea aranjarii, asteptarea dupa redimensionare)          |
-| `src/scanner/layout-rules.ts`     | Regulile aspectului (comparatia intre latimi vecine, capetele exacte), fara browser                       |
-| `src/discovery/`                  | Descoperirea paginilor unui audit: linkuri, robots.txt, sitemap.xml, esantionul propus                    |
-| `src/audits/`                     | Coada descoperirilor (tabelul `audits`) si procesarea unei descoperiri                                    |
-| `src/scanner/normalize.ts`        | Transforma rezultatul brut axe in randuri pentru `rule_results` si `affected_elements`                    |
-| `src/scans/queue.ts`              | Coada de scanari din PostgreSQL: rezervare, finalizare, esec                                              |
-| `@ro-a11y/catalog` (pachet)       | Lantul de trasabilitate adaugat fiecarui rezultat (`buildTrace`)                                          |
-| `src/scans/process-scan.ts`       | Procesarea completa a unei scanari (verificare, scanare, salvare)                                         |
-| `src/scans/worker-loop.ts`        | Un pas al worker-ului: browser pregatit inainte de rezervare, ceas de paza, erori prinse                  |
-| `src/generated/`                  | Cod **generat automat** de Prisma. Nu se editeaza si nu e in Git                                          |
-| `prisma/schema.prisma`            | Schema bazei de date (tabelele)                                                                           |
-| `prisma/migrations/`              | Istoricul modificarilor de schema, ca fisiere SQL                                                         |
-| `prisma/seed.ts`                  | Adauga proiectele demo (cele doua site-uri de antrenament)                                                |
-| `prisma.config.ts`                | Configurarea uneltei Prisma                                                                               |
-| `tests/`                          | Teste automate (Vitest + Supertest), pe baza de date separata `ro_a11y_test`                              |
-| `vitest.config.ts`                | Configurarea testelor (adresa bazei de test, pregatirea ei)                                               |
-| `.env.example`                    | Model pentru `.env` (configurarea locala, inclusiv setarile scannerului)                                  |
+| Cale                              | Rol                                                                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`                    | Pornirea API-ului: citeste configurarea, conecteaza DB, porneste serverul                                              |
+| `src/worker.ts`                   | Pornirea worker-ului: porneste browserul, preia scanarile din coada si le proceseaza                                   |
+| `src/study.ts`                    | Comanda studiului empiric (`npm run studiu`): lista de site-uri, fisierul de stare                                     |
+| `src/study-summary.ts`            | Comanda `npm run studiu:rezumat`: cifrele agregate pentru pagina "Studiu empiric" (calculul in `src/study/summary.ts`) |
+| `src/study/`                      | Logica studiului (`study.ts`, testabila cu un API simulat) si cererile HTTP reale (`http-api.ts`)                      |
+| `src/app.ts`                      | Construieste aplicatia Express (middleware + rute). Separat de pornire, pentru teste                                   |
+| `src/config/env.ts`               | Valideaza variabilele din `.env` la pornire                                                                            |
+| `src/db/prisma.ts`                | Conexiunea la PostgreSQL prin Prisma                                                                                   |
+| `src/lib/logger.ts`               | Loguri structurate (Pino), cu date sensibile ascunse                                                                   |
+| `src/lib/validation.ts`           | Valideaza datele primite; la eroare raspunde 400 cu lista campurilor gresite                                           |
+| `src/middleware/`                 | Functii care ruleaza pentru fiecare cerere (ID, loguri, erori)                                                         |
+| `src/routes/`                     | Endpointurile API, pe domenii (`health`, `projects`, `legal-profile`, `scans`, `manual-checks`, `audits`)              |
+| `src/safety/url-guard.ts`         | Paznicul adreselor (protectie SSRF), folosit in API si pentru fiecare cerere a browserului                             |
+| `src/safety/page-check.ts`        | Verifica daca o pagina adaugata manual intr-un audit exista (prin paznic, IP verificat la conectare)                   |
+| `src/scanner/browser.ts`          | Pornirea browserului (Chrome instalat, Edge sau Chromium), cu limite de timp                                           |
+| `src/scanner/page-scan.ts`        | Deschiderea sigura a unei pagini (`openGuardedPage`) si scanarea ei cu axe-core                                        |
+| `src/scanner/capture.ts`          | Parcurge pagina ecran cu ecran: captura (WebP) si pozitia elementelor, pentru harta                                    |
+| `src/scanner/page-facts.ts`       | Numara ce contine pagina (imagini, campuri de formular, titluri), pentru verificarea manuala                           |
+| `src/scanner/contrast-recheck.ts` | Re-verifica pe ecran contrastul elementelor semnalate (sectiuni estompate la derulare)                                 |
+| `src/scanner/layout-audit.ts`     | Verificarea aspectului: latimile, masuratorile, semnalele si capturile decupate                                        |
+| `src/scanner/layout-model.ts`     | Scripturile rulate in pagina pentru aspect (masurarea aranjarii, asteptarea dupa redimensionare)                       |
+| `src/scanner/layout-rules.ts`     | Regulile aspectului (comparatia intre latimi vecine, capetele exacte), fara browser                                    |
+| `src/discovery/`                  | Descoperirea paginilor unui audit: linkuri, robots.txt, sitemap.xml, esantionul propus                                 |
+| `src/audits/`                     | Coada descoperirilor (tabelul `audits`) si procesarea unei descoperiri                                                 |
+| `src/scanner/normalize.ts`        | Transforma rezultatul brut axe in randuri pentru `rule_results` si `affected_elements`                                 |
+| `src/scans/queue.ts`              | Coada de scanari din PostgreSQL: rezervare, finalizare, esec                                                           |
+| `@ro-a11y/catalog` (pachet)       | Lantul de trasabilitate adaugat fiecarui rezultat (`buildTrace`)                                                       |
+| `src/scans/process-scan.ts`       | Procesarea completa a unei scanari (verificare, scanare, salvare)                                                      |
+| `src/scans/worker-loop.ts`        | Un pas al worker-ului: browser pregatit inainte de rezervare, ceas de paza, erori prinse                               |
+| `src/generated/`                  | Cod **generat automat** de Prisma. Nu se editeaza si nu e in Git                                                       |
+| `prisma/schema.prisma`            | Schema bazei de date (tabelele)                                                                                        |
+| `prisma/migrations/`              | Istoricul modificarilor de schema, ca fisiere SQL                                                                      |
+| `prisma/seed.ts`                  | Adauga proiectele demo (cele doua site-uri de antrenament)                                                             |
+| `prisma.config.ts`                | Configurarea uneltei Prisma                                                                                            |
+| `tests/`                          | Teste automate (Vitest + Supertest), pe baza de date separata `ro_a11y_test`                                           |
+| `vitest.config.ts`                | Configurarea testelor (adresa bazei de test, pregatirea ei)                                                            |
+| `.env.example`                    | Model pentru `.env` (configurarea locala, inclusiv setarile scannerului)                                               |
 
 ## Endpointuri existente
 

@@ -26,7 +26,7 @@ import { runWorkerIteration, sweepStaleScans, type WorkerLoopDeps } from './scan
 
 /**
  * Lucrarile ramase "in curs" mai vechi de atat sunt considerate abandonate (ex. worker oprit
- * brusc). O scanare nu poate dura mai mult de limita ei + ceasul de paza (implicit 2 min),
+ * brusc). O scanare nu poate dura mai mult de limita ei + ceasul de paza (implicit ~4 min),
  * iar o descoperire de pagini cel mult 3 min.
  */
 const STALE_SCAN_MS = 5 * 60 * 1000;

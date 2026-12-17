@@ -54,7 +54,7 @@ export async function processDiscovery(
         if (!precheck.ok) {
           return {
             ok: false as const,
-            errorCode: 'UNSAFE_URL',
+            errorCode: precheck.reason === 'DNS_FAILED' ? 'NAVIGATION_FAILED' : 'UNSAFE_URL',
             errorMessage: precheck.message,
           };
         }

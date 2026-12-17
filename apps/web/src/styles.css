@@ -3731,3 +3731,343 @@ button:disabled {
 .layout-issue__no-image {
   font-size: 0.925rem;
 }
+
+/* --- Studiul empiric --- */
+
+:root {
+  --chart-main: #03684a;
+  --chart-soft: #3f9c79;
+  --chart-critical: #8f1d15;
+  --chart-serious: #d4604f;
+  --chart-moderate: #e08778;
+  --chart-none: #8a9a92;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chart-main: #52e3a3;
+    --chart-soft: #2f8363;
+    --chart-critical: #ffb1aa;
+    --chart-serious: #c9584c;
+    --chart-moderate: #96413a;
+    --chart-none: #62796e;
+  }
+}
+
+.study-fill--accent {
+  background: var(--chart-main);
+}
+
+.study-fill--soft {
+  background: var(--chart-soft);
+}
+
+.study-fill--critical {
+  background: var(--chart-critical);
+}
+
+.study-fill--serious {
+  background: var(--chart-serious);
+}
+
+.study-fill--moderate,
+.study-fill--minor {
+  background: var(--chart-moderate);
+}
+
+.study-fill--none {
+  background: var(--chart-none);
+}
+
+/* Cifra principala, pe fundalul inchis al marcii (acelasi ca pe pagina de start) */
+.study-hero {
+  margin-top: 1.75rem;
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+  border-radius: 1rem;
+  background:
+    radial-gradient(40rem 24rem at 90% 0%, rgb(37 211 152 / 0.2), transparent 65%),
+    radial-gradient(30rem 20rem at 0% 100%, rgb(3 100 74 / 0.6), transparent 70%), #04211a;
+  color: #eaf6f0;
+}
+
+.study-hero__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.75rem;
+  margin: 0;
+}
+
+.study-hero__number {
+  color: #5df5a8;
+  font-size: clamp(4.25rem, 12vw, 7.5rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.study-hero__text {
+  flex: 1 1 18rem;
+  max-width: 30ch;
+  font-size: clamp(1.15rem, 2vw, 1.45rem);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.study-hero__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1.25rem 2rem;
+  margin: 2rem 0 0;
+  padding-top: 1.5rem;
+  border-top: 1px solid rgb(234 246 240 / 0.2);
+}
+
+/* Cifra deasupra explicatiei, desi in HTML termenul (dt) e primul */
+.study-hero__facts > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+
+.study-hero__facts dt {
+  max-width: 28ch;
+  color: #a9c7b9;
+  font-size: 0.925rem;
+}
+
+.study-hero__facts dd {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.study-intro {
+  max-width: 70ch;
+  margin: 0 0 1rem;
+}
+
+.study-caption {
+  max-width: 70ch;
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.study-bars,
+.study-columns,
+.study-dots,
+.study-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.study-bars__row + .study-bars__row {
+  margin-top: 1.15rem;
+}
+
+.study-bars__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.study-bars__label {
+  font-weight: 600;
+}
+
+.study-bars__value {
+  flex-shrink: 0;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-bars__track {
+  display: flex;
+  gap: 2px;
+  height: 0.75rem;
+  margin: 0.3rem 0 0.25rem;
+  background: var(--surface-2);
+  border-radius: 0 4px 4px 0;
+}
+
+.study-bars__track .study-fill:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.study-bars__detail {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.study-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.25rem;
+  margin-top: 2rem;
+}
+
+.study-columns {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.study-columns__item {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-columns__plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 10rem;
+  margin-top: 0.25rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.study-columns__bar {
+  width: min(1.5rem, 70%);
+  background: var(--chart-main);
+  border-radius: 4px 4px 0 0;
+}
+
+.study-columns__value {
+  font-weight: 650;
+}
+
+.study-columns__label {
+  margin-top: 0.3rem;
+  color: var(--muted);
+}
+
+.study-segments {
+  display: flex;
+  gap: 2px;
+  height: 1.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.study-segments .study-fill {
+  flex-basis: 0;
+  border-radius: 4px;
+}
+
+.study-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.5rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.925rem;
+}
+
+.study-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.study-legend--stacked {
+  flex-direction: column;
+  margin-bottom: 0;
+}
+
+.study-legend__label {
+  flex: 1;
+}
+
+.study-key {
+  flex-shrink: 0;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 3px;
+}
+
+.study-dots {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+.study-dots__bin {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-dots__plot {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-start;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 6.5rem;
+  padding: 0 0.25rem 0.4rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.study-dots__dot {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: var(--chart-main);
+}
+
+.study-dots__label {
+  margin-top: 0.3rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.study-dots__count {
+  font-weight: 650;
+}
+
+.study-limits,
+.study-method {
+  max-width: 75ch;
+  padding-left: 1.25rem;
+}
+
+.study-limits li,
+.study-method li {
+  margin-bottom: 0.7rem;
+}
+
+.study-sites {
+  columns: 2 22rem;
+  column-gap: 2.5rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.study-sites li {
+  margin-bottom: 0.45rem;
+  break-inside: avoid;
+}
+
+@media (max-width: 36rem) {
+  .study-dots__dot {
+    width: 0.6rem;
+    height: 0.6rem;
+  }
+
+  .study-columns,
+  .study-dots__bin {
+    font-size: 0.75rem;
+  }
+}

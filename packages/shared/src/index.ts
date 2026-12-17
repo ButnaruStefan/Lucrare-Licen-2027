@@ -13,3 +13,4 @@ export * from './manual';
 export * from './page-labels';
 export * from './traceability';
 export * from './fix-example';
+export * from './study';

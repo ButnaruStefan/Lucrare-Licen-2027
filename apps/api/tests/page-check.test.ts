@@ -187,6 +187,15 @@ describe('checkPage (fara ruta)', () => {
     expect(result).toMatchObject({ exists: false, code: 'TIMEOUT' });
   });
 
+  it('domeniu negasit (ex. a cazut internetul): inaccesibil, nu adresa periculoasa', async () => {
+    const result = await checkPage('https://lipsa.test/', {
+      guard: { resolve: () => Promise.reject(new Error('ENOTFOUND')) },
+      timeoutMs: 2000,
+      inScope: () => true,
+    });
+    expect(result).toMatchObject({ exists: false, code: 'UNREACHABLE' });
+  });
+
   it('DNS care se schimba intre verificare si conectare: oprit chiar la conectare', async () => {
     // La verificare (paznicul) domeniul pare public; la conectare raspunde cu o adresa interna
     let calls = 0;

@@ -1,0 +1,769 @@
+{
+  "complete": true,
+  "generatedAt": "2026-12-17T10:19:06.060Z",
+  "scannedFrom": "2026-12-15T21:41:37.128Z",
+  "scannedTo": "2026-12-17T10:18:46.823Z",
+  "engineVersions": [
+    "4.13.0"
+  ],
+  "browserVersions": [
+    "Chrome 159.0.8154.58",
+    "Chrome 159.0.8154.59"
+  ],
+  "sites": [
+    {
+      "name": "Universitatea Națională de Știință și Tehnologie Politehnica București",
+      "url": "https://upb.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Tehnică de Construcții din București",
+      "url": "https://utcb.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Arhitectură și Urbanism „Ion Mincu” din București",
+      "url": "https://www.uauim.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Științe Agronomice și Medicină Veterinară din București",
+      "url": "https://usamv.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea din București",
+      "url": "https://unibuc.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Medicină și Farmacie „Carol Davila” din București",
+      "url": "https://umfcd.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Academia de Studii Economice din București",
+      "url": "https://ase.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Națională de Muzică din București",
+      "url": "https://www.unmb.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Națională de Arte din București",
+      "url": "https://unarte.org/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Națională de Artă Teatrală și Cinematografică „I.L.Caragiale” din București",
+      "url": "https://unatc.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Națională de Educație Fizică și Sport din București",
+      "url": "https://unefs.ro/",
+      "pages": 17
+    },
+    {
+      "name": "Școala Națională de Studii Politice și Administrative din București",
+      "url": "https://snspa.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „1 Decembrie 1918” din Alba Iulia",
+      "url": "https://www.uab.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Aurel Vlaicu” din Arad",
+      "url": "https://www.uav.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Vasile Alecsandri” din Bacău",
+      "url": "https://www.ub.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Transilvania din Brașov",
+      "url": "https://unitbv.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Tehnică din Cluj-Napoca",
+      "url": "https://utcluj.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Babeș-Bolyai” din Cluj-Napoca",
+      "url": "https://www.ubbcluj.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Medicină și Farmacie „Iuliu Hațieganu” din Cluj-Napoca",
+      "url": "https://umfcluj.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Academia de Muzică „Gheorghe Dima” din Cluj-Napoca",
+      "url": "https://anmgd.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Artă și Design din Cluj-Napoca",
+      "url": "https://www.uad.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Maritimă din Constanța",
+      "url": "https://cmu-edu.eu/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea din Craiova",
+      "url": "https://www.ucv.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Medicină și Farmacie din Craiova",
+      "url": "https://www.umfcv.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Dunărea de Jos” din Galați",
+      "url": "https://ugal.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Tehnică „Gheorghe Asachi” din Iași",
+      "url": "https://www.tuiasi.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea pentru Științele Vieții „Ion Ionescu de la Brad” din Iași",
+      "url": "https://iuls.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Alexandru Ioan Cuza” din Iași",
+      "url": "https://www.uaic.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Medicină și Farmacie „Grigore T. Popa” din Iași",
+      "url": "http://www.umfiasi.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Națională de Arte „George Enescu” din Iași",
+      "url": "https://www.arteiasi.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea din Oradea",
+      "url": "https://www.uoradea.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea din Petroșani",
+      "url": "https://www.upet.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Petrol-Gaze din Ploiești",
+      "url": "https://www.upg-ploiesti.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Lucian Blaga” din Sibiu",
+      "url": "https://www.ulbsibiu.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Ștefan cel Mare” din Suceava",
+      "url": "https://usv.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Valahia” din Târgoviște",
+      "url": "https://www.valahia.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea „Constantin Brâncuși” din Târgu Jiu",
+      "url": "https://www.utgjiu.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Medicină, Farmacie, Științe și Tehnologie „George Emil Palade” din Târgu Mureș",
+      "url": "https://umfst.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Arte din Târgu Mureș",
+      "url": "https://www.uat.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea Politehnica Timișoara",
+      "url": "https://www.upt.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Științe Agricole și Medicină Veterinară a Banatului „Regele Mihai I al României” din Timișoara",
+      "url": "https://www.usab-tm.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Vest din Timișoara",
+      "url": "https://uvt.ro/",
+      "pages": 20
+    },
+    {
+      "name": "Universitatea de Medicină și Farmacie „Victor Babeș” din Timișoara",
+      "url": "https://www.umft.ro/",
+      "pages": 20
+    }
+  ],
+  "excluded": [
+    {
+      "name": "Universitatea de Științe Agricole și Medicină Veterinară din Cluj-Napoca",
+      "url": "https://www.usamvcluj.ro/"
+    },
+    {
+      "name": "Universitatea „Ovidius” din Constanța",
+      "url": "http://www.univ-ovidius.ro"
+    }
+  ],
+  "pages": 857,
+  "pagesWithWcag": 808,
+  "sitesWithSharedProblem": 36,
+  "affectedElements": 19413,
+  "pagesWithUndecided": 810,
+  "medianRulesPerPage": 3,
+  "rulesPerPage": [
+    {
+      "rules": 0,
+      "pages": 49
+    },
+    {
+      "rules": 1,
+      "pages": 82
+    },
+    {
+      "rules": 2,
+      "pages": 136
+    },
+    {
+      "rules": 3,
+      "pages": 213
+    },
+    {
+      "rules": 4,
+      "pages": 198
+    },
+    {
+      "rules": 5,
+      "pages": 97
+    },
+    {
+      "rules": 6,
+      "pages": 52
+    },
+    {
+      "rules": 7,
+      "pages": 26
+    },
+    {
+      "rules": 8,
+      "pages": 2
+    },
+    {
+      "rules": 9,
+      "pages": 1
+    },
+    {
+      "rules": 10,
+      "pages": 1
+    }
+  ],
+  "worstImpact": [
+    {
+      "impact": "critical",
+      "pages": 338
+    },
+    {
+      "impact": "serious",
+      "pages": 470
+    },
+    {
+      "impact": "moderate",
+      "pages": 0
+    },
+    {
+      "impact": "minor",
+      "pages": 0
+    },
+    {
+      "impact": null,
+      "pages": 49
+    }
+  ],
+  "siteAverages": [
+    {
+      "average": 0.05
+    },
+    {
+      "average": 0.35
+    },
+    {
+      "average": 0.5
+    },
+    {
+      "average": 1
+    },
+    {
+      "average": 1.3
+    },
+    {
+      "average": 1.4
+    },
+    {
+      "average": 1.4
+    },
+    {
+      "average": 2.05
+    },
+    {
+      "average": 2.1
+    },
+    {
+      "average": 2.15
+    },
+    {
+      "average": 2.35
+    },
+    {
+      "average": 2.45
+    },
+    {
+      "average": 2.7
+    },
+    {
+      "average": 2.75
+    },
+    {
+      "average": 3
+    },
+    {
+      "average": 3.1
+    },
+    {
+      "average": 3.2
+    },
+    {
+      "average": 3.2
+    },
+    {
+      "average": 3.2
+    },
+    {
+      "average": 3.35
+    },
+    {
+      "average": 3.35
+    },
+    {
+      "average": 3.4
+    },
+    {
+      "average": 3.45
+    },
+    {
+      "average": 3.7
+    },
+    {
+      "average": 3.75
+    },
+    {
+      "average": 3.75
+    },
+    {
+      "average": 3.8
+    },
+    {
+      "average": 3.8
+    },
+    {
+      "average": 3.85
+    },
+    {
+      "average": 3.85
+    },
+    {
+      "average": 3.9
+    },
+    {
+      "average": 4.15
+    },
+    {
+      "average": 4.15
+    },
+    {
+      "average": 4.2
+    },
+    {
+      "average": 4.25
+    },
+    {
+      "average": 4.25
+    },
+    {
+      "average": 4.4
+    },
+    {
+      "average": 4.5
+    },
+    {
+      "average": 4.55
+    },
+    {
+      "average": 5.3
+    },
+    {
+      "average": 5.35
+    },
+    {
+      "average": 5.65
+    },
+    {
+      "average": 7.15
+    }
+  ],
+  "rules": [
+    {
+      "id": "color-contrast",
+      "title": "Textul trebuie să aibă contrast suficient față de fundal",
+      "criteria": [
+        "1.4.3"
+      ],
+      "impact": "serious",
+      "pages": 672,
+      "sites": 40
+    },
+    {
+      "id": "link-name",
+      "title": "Linkurile trebuie să aibă un nume accesibil",
+      "criteria": [
+        "2.4.4",
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 638,
+      "sites": 39
+    },
+    {
+      "id": "target-size",
+      "title": "Țintele de atingere trebuie să aibă cel puțin 24 × 24 px sau spațiu suficient",
+      "criteria": [
+        "2.5.8"
+      ],
+      "impact": "serious",
+      "pages": 304,
+      "sites": 29
+    },
+    {
+      "id": "link-in-text-block",
+      "title": "Linkurile din text trebuie să se distingă și altfel decât prin culoare",
+      "criteria": [
+        "1.4.1"
+      ],
+      "impact": "serious",
+      "pages": 214,
+      "sites": 29
+    },
+    {
+      "id": "meta-viewport",
+      "title": "Mărirea paginii (zoom) nu trebuie blocată",
+      "criteria": [
+        "1.4.4"
+      ],
+      "impact": "moderate",
+      "pages": 176,
+      "sites": 9
+    },
+    {
+      "id": "image-alt",
+      "title": "Imaginile trebuie să aibă text alternativ",
+      "criteria": [
+        "1.1.1"
+      ],
+      "impact": "critical",
+      "pages": 166,
+      "sites": 20
+    },
+    {
+      "id": "button-name",
+      "title": "Butoanele trebuie să aibă un nume accesibil",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "critical",
+      "pages": 149,
+      "sites": 22
+    },
+    {
+      "id": "html-has-lang",
+      "title": "Pagina trebuie să își declare limba",
+      "criteria": [
+        "3.1.1"
+      ],
+      "impact": "serious",
+      "pages": 62,
+      "sites": 5
+    },
+    {
+      "id": "aria-allowed-attr",
+      "title": "Elementele trebuie să folosească doar atribute ARIA permise pentru rolul lor",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "critical",
+      "pages": 60,
+      "sites": 19
+    },
+    {
+      "id": "label",
+      "title": "Câmpurile de formular trebuie să aibă etichete",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "critical",
+      "pages": 53,
+      "sites": 4
+    },
+    {
+      "id": "aria-prohibited-attr",
+      "title": "Elementele trebuie să folosească doar atribute ARIA permise",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 51,
+      "sites": 18
+    },
+    {
+      "id": "nested-interactive",
+      "title": "Elementele interactive nu trebuie puse unele în altele",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 44,
+      "sites": 4
+    },
+    {
+      "id": "frame-title",
+      "title": "Cadrele (iframe) trebuie să aibă un nume",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 40,
+      "sites": 17
+    },
+    {
+      "id": "input-button-name",
+      "title": "Butoanele de tip input trebuie să aibă text",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "critical",
+      "pages": 40,
+      "sites": 2
+    },
+    {
+      "id": "list",
+      "title": "Listele <ul> și <ol> trebuie să conțină direct doar elemente <li>",
+      "criteria": [
+        "1.3.1"
+      ],
+      "impact": "serious",
+      "pages": 28,
+      "sites": 6
+    },
+    {
+      "id": "select-name",
+      "title": "Listele de selecție trebuie să aibă un nume accesibil",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "critical",
+      "pages": 25,
+      "sites": 5
+    },
+    {
+      "id": "listitem",
+      "title": "Elementele <li> trebuie să fie în interiorul unei liste",
+      "criteria": [
+        "1.3.1"
+      ],
+      "impact": "serious",
+      "pages": 23,
+      "sites": 4
+    },
+    {
+      "id": "aria-hidden-focus",
+      "title": "Elementele ascunse cu aria-hidden nu trebuie să poată primi focus",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 14,
+      "sites": 3
+    },
+    {
+      "id": "aria-required-children",
+      "title": "Anumite roluri ARIA trebuie să conțină anumite elemente",
+      "criteria": [
+        "1.3.1"
+      ],
+      "impact": "critical",
+      "pages": 11,
+      "sites": 7
+    },
+    {
+      "id": "definition-list",
+      "title": "Listele de definiții (<dl>) trebuie să aibă structura corectă",
+      "criteria": [
+        "1.3.1"
+      ],
+      "impact": "serious",
+      "pages": 5,
+      "sites": 2
+    },
+    {
+      "id": "aria-command-name",
+      "title": "Comenzile ARIA (butoane, linkuri, opțiuni de meniu) trebuie să aibă un nume",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 4,
+      "sites": 3
+    },
+    {
+      "id": "aria-input-field-name",
+      "title": "Câmpurile ARIA trebuie să aibă un nume accesibil",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 4,
+      "sites": 1
+    },
+    {
+      "id": "aria-required-parent",
+      "title": "Anumite roluri ARIA trebuie să fie în interiorul anumitor elemente",
+      "criteria": [
+        "1.3.1"
+      ],
+      "impact": "critical",
+      "pages": 4,
+      "sites": 2
+    },
+    {
+      "id": "scrollable-region-focusable",
+      "title": "Zonele cu derulare trebuie să poată fi folosite cu tastatura",
+      "criteria": [
+        "2.1.1",
+        "2.1.3"
+      ],
+      "impact": "serious",
+      "pages": 4,
+      "sites": 1
+    },
+    {
+      "id": "role-img-alt",
+      "title": "Elementele cu rol de imagine trebuie să aibă text alternativ",
+      "criteria": [
+        "1.1.1"
+      ],
+      "impact": "serious",
+      "pages": 3,
+      "sites": 1
+    },
+    {
+      "id": "aria-valid-attr-value",
+      "title": "Atributele ARIA trebuie să aibă valori valide",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "critical",
+      "pages": 2,
+      "sites": 2
+    },
+    {
+      "id": "autocomplete-valid",
+      "title": "Atributul autocomplete trebuie folosit corect",
+      "criteria": [
+        "1.3.5"
+      ],
+      "impact": "serious",
+      "pages": 2,
+      "sites": 2
+    },
+    {
+      "id": "aria-toggle-field-name",
+      "title": "Comutatoarele ARIA trebuie să aibă un nume",
+      "criteria": [
+        "4.1.2"
+      ],
+      "impact": "serious",
+      "pages": 1,
+      "sites": 1
+    }
+  ],
+  "layout": {
+    "pages": 857,
+    "pagesWithVisible": 310,
+    "kinds": [
+      {
+        "kind": "derulare-orizontala",
+        "visible": 165,
+        "possible": 8
+      },
+      {
+        "kind": "taiat-la-marginea-paginii",
+        "visible": 67,
+        "possible": 19
+      },
+      {
+        "kind": "iese-din-container",
+        "visible": 66,
+        "possible": 32
+      },
+      {
+        "kind": "elemente-suprapuse",
+        "visible": 60,
+        "possible": 110
+      },
+      {
+        "kind": "fara-meta-viewport",
+        "visible": 22,
+        "possible": 0
+      },
+      {
+        "kind": "media-queries-suprapuse",
+        "visible": 0,
+        "possible": 682
+      }
+    ]
+  },
+  "stability": {
+    "pages": 177,
+    "sameRules": 166
+  }
+}

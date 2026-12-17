@@ -42,6 +42,9 @@ export function Layout() {
                 <NavLink to="/proiecte">Proiecte</NavLink>
               </li>
               <li>
+                <NavLink to="/studiu">Studiu empiric</NavLink>
+              </li>
+              <li>
                 <NavLink to="/despre">Despre și limitări</NavLink>
               </li>
             </ul>

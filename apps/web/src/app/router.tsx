@@ -9,6 +9,7 @@
  *   /audituri/:auditId     -> un audit pe mai multe pagini: alegerea paginilor, progresul,
  *                             rezultatele pe tot site-ul
  *   /scanari/:scanId       -> o scanare: stare, sumar, rezultate cu filtre
+ *   /studiu                -> studiul empiric: rezultatele pe site-urile universitatilor
  *   /despre                -> ce face platforma si ce NU poate face (limitari)
  *   orice altceva          -> pagina "nu exista"
  */
@@ -22,6 +23,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProjectPage } from '../pages/ProjectPage';
 import { ProjectsPage } from '../pages/ProjectsPage';
 import { ScanPage } from '../pages/ScanPage';
+import { StudyPage } from '../pages/StudyPage';
 
 export const router = createBrowserRouter([
   {
@@ -33,6 +35,7 @@ export const router = createBrowserRouter([
       { path: '/proiecte/:projectId/profil-juridic', element: <LegalProfilePage /> },
       { path: '/audituri/:auditId', element: <AuditPage /> },
       { path: '/scanari/:scanId', element: <ScanPage /> },
+      { path: '/studiu', element: <StudyPage /> },
       { path: '/despre', element: <AboutPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
