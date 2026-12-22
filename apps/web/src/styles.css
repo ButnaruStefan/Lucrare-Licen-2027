@@ -540,11 +540,19 @@ button:disabled {
 
 .badge {
   display: inline-block;
+  max-width: 100%;
   padding: 0.1rem 0.55rem;
   border-radius: 999px;
   font-size: 0.8rem;
   font-weight: 700;
   white-space: nowrap;
+}
+
+/* Pe ecrane inguste, etichetele lungi se rup pe mai multe randuri in loc sa iasa din card */
+@media (max-width: 30rem) {
+  .badge {
+    white-space: normal;
+  }
 }
 
 .badge--status-queued,
@@ -856,6 +864,7 @@ button:disabled {
 .element-list {
   padding-left: 1.25rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -966,7 +975,7 @@ button:disabled {
 
 .remediation__example {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
   gap: 0.75rem;
 }
 
@@ -1114,6 +1123,7 @@ button:disabled {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
 }
 
@@ -2272,14 +2282,19 @@ button:disabled {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0;
   border-top: 1px solid var(--border);
+  overflow: hidden;
 }
 
+/*
+ * Liniile dintre celule sunt umbre de 1px spre stanga si in sus. Cele de pe prima coloana si de
+ * pe primul rand cad in afara grilei si sunt taiate (overflow: hidden), asa ca separatorii raman
+ * corecti oricate statistici ar fi si oricate coloane ar avea grila.
+ */
 .stat {
   padding: 1rem 1.5rem 1.15rem;
-}
-
-.stat + .stat {
-  border-left: 1px solid var(--border);
+  box-shadow:
+    -1px 0 0 var(--border),
+    0 -1px 0 var(--border);
 }
 
 .stat dt {
@@ -2408,6 +2423,7 @@ button:disabled {
 
 .page-row__result {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.4rem;
   justify-content: flex-end;
   min-width: 13rem;
@@ -2533,14 +2549,6 @@ button:disabled {
 @media (max-width: 52rem) {
   .overview__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .stat:nth-child(3) {
-    border-left: 0;
-  }
-
-  .stat:nth-child(n + 3) {
-    border-top: 1px solid var(--border);
   }
 
   .page-row {
@@ -3737,20 +3745,27 @@ button:disabled {
 :root {
   --chart-main: #03684a;
   --chart-soft: #3f9c79;
-  --chart-critical: #8f1d15;
-  --chart-serious: #d4604f;
-  --chart-moderate: #e08778;
-  --chart-none: #8a9a92;
+  /* O singura nuanta, de la putin la mult */
+  --chart-step-1: #4aa583;
+  --chart-step-2: #1f8260;
+  --chart-step-3: #024a35;
+  --chart-critical: #b3261e;
+  --chart-serious: #d97a00;
+  --chart-moderate: #8a7a3c;
+  --chart-none: #7c8c84;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --chart-main: #52e3a3;
     --chart-soft: #2f8363;
-    --chart-critical: #ffb1aa;
-    --chart-serious: #c9584c;
-    --chart-moderate: #96413a;
-    --chart-none: #62796e;
+    --chart-step-1: #2f8363;
+    --chart-step-2: #3fb283;
+    --chart-step-3: #7df5bf;
+    --chart-critical: #e5484d;
+    --chart-serious: #c98a1f;
+    --chart-moderate: #8f8350;
+    --chart-none: #6c8378;
   }
 }
 
@@ -3777,6 +3792,23 @@ button:disabled {
 
 .study-fill--none {
   background: var(--chart-none);
+}
+
+.study-fill--step-1 {
+  background: var(--chart-step-1);
+}
+
+.study-fill--step-2 {
+  background: var(--chart-step-2);
+}
+
+.study-fill--step-3 {
+  background: var(--chart-step-3);
+}
+
+/* "Nicio problema": doar contur, ca sa nu para inca o treapta de verde */
+.study-fill--empty {
+  border: 2px solid var(--chart-none);
 }
 
 /* Cifra principala, pe fundalul inchis al marcii (acelasi ca pe pagina de start) */
@@ -3856,51 +3888,78 @@ button:disabled {
 }
 
 .study-bars,
-.study-columns,
-.study-dots,
+.study-keys,
+.study-groups,
 .study-legend {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.study-bars__row + .study-bars__row {
-  margin-top: 1.15rem;
+/* Numele in stanga, bara la mijloc, procentul la capat; pe ecrane inguste, unul sub altul */
+.study-bars__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'label value' 'track track' 'detail detail';
+  gap: 0.4rem 1rem;
+  align-items: center;
+  padding: 1rem 0;
 }
 
-.study-bars__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
+.study-bars__row:first-child {
+  padding-top: 0.25rem;
+}
+
+.study-bars__row:last-child {
+  padding-bottom: 0.25rem;
+}
+
+.study-bars__row + .study-bars__row {
+  border-top: 1px solid var(--border);
 }
 
 .study-bars__label {
+  grid-area: label;
   font-weight: 600;
+  line-height: 1.4;
 }
 
 .study-bars__value {
-  flex-shrink: 0;
-  font-weight: 750;
+  grid-area: value;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .study-bars__track {
+  grid-area: track;
   display: flex;
   gap: 2px;
-  height: 0.75rem;
-  margin: 0.3rem 0 0.25rem;
+  height: 1rem;
+  overflow: hidden;
   background: var(--surface-2);
-  border-radius: 0 4px 4px 0;
+  border-radius: 6px;
 }
 
 .study-bars__track .study-fill:last-child {
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 6px 6px 0;
 }
 
 .study-bars__detail {
+  grid-area: detail;
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+@media (min-width: 52rem) {
+  .study-bars__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 5rem;
+    grid-template-areas: 'label track value' 'detail track value';
+    gap: 0.15rem 1.75rem;
+  }
 }
 
 .study-pair {
@@ -3910,56 +3969,132 @@ button:disabled {
   margin-top: 2rem;
 }
 
-.study-columns {
-  display: flex;
-  gap: 0.25rem;
+.study-pair > .card {
+  margin: 0;
 }
 
-.study-columns__item {
-  position: relative;
-  flex: 1;
+/* 100 de patratele, umplute pe coloane, ca grupele sa ramana legate */
+.study-waffle {
+  display: grid;
+  grid-template-rows: repeat(5, auto);
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  grid-auto-flow: column;
+  gap: clamp(2px, 0.6vw, 5px);
+  margin: 1.5rem 0;
+}
+
+.study-waffle span {
+  aspect-ratio: 1;
+  border-radius: 22%;
+}
+
+/* Legenda cu valori: culoarea, numele (si ce inseamna), valoarea */
+.study-keys li {
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+}
+
+.study-keys li + li {
+  border-top: 1px solid var(--border);
+}
+
+.study-keys__label {
+  flex: 1;
+  font-weight: 600;
+}
+
+.study-keys__detail {
+  display: block;
+  color: var(--muted);
   font-size: 0.875rem;
+  font-weight: 450;
+}
+
+.study-keys__value {
+  color: var(--muted);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.study-columns__plot {
+.study-keys__value strong,
+strong.study-keys__value {
+  color: var(--text);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.study-donut {
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem 2rem;
+}
+
+.study-donut__figure {
+  position: relative;
+  flex: 0 0 auto;
+  width: 13rem;
+  max-width: 100%;
+  margin: 0.5rem auto;
+}
+
+.study-donut svg {
+  display: block;
   width: 100%;
-  height: 10rem;
-  margin-top: 0.25rem;
-  border-bottom: 1px solid var(--border-strong);
+  transform: rotate(-90deg);
 }
 
-.study-columns__bar {
-  width: min(1.5rem, 70%);
-  background: var(--chart-main);
-  border-radius: 4px 4px 0 0;
+.study-donut circle {
+  fill: none;
+  stroke-width: 15;
 }
 
-.study-columns__value {
-  font-weight: 650;
+.study-ring--critical {
+  stroke: var(--chart-critical);
 }
 
-.study-columns__label {
-  margin-top: 0.3rem;
-  color: var(--muted);
+.study-ring--serious {
+  stroke: var(--chart-serious);
 }
 
-.study-segments {
+.study-ring--moderate,
+.study-ring--minor {
+  stroke: var(--chart-moderate);
+}
+
+.study-ring--none {
+  stroke: var(--chart-none);
+}
+
+.study-donut__center {
+  position: absolute;
+  inset: 0;
   display: flex;
-  gap: 2px;
-  height: 1.75rem;
-  margin-bottom: 1.25rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  text-align: center;
 }
 
-.study-segments .study-fill {
-  flex-basis: 0;
-  border-radius: 4px;
+.study-donut__center strong {
+  font-size: 2.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+
+.study-donut__center span {
+  max-width: 14ch;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.study-donut .study-keys {
+  flex: 1 1 15rem;
 }
 
 .study-legend {
@@ -3976,15 +4111,6 @@ button:disabled {
   gap: 0.5rem;
 }
 
-.study-legend--stacked {
-  flex-direction: column;
-  margin-bottom: 0;
-}
-
-.study-legend__label {
-  flex: 1;
-}
-
 .study-key {
   flex-shrink: 0;
   width: 0.8rem;
@@ -3992,49 +4118,116 @@ button:disabled {
   border-radius: 3px;
 }
 
-.study-dots {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.25rem;
+/* Cele trei grupe de universitati, cu numarul mare deasupra */
+.study-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 1rem 2rem;
 }
 
-.study-dots__bin {
-  position: relative;
-  flex: 1;
+.study-groups li {
   display: flex;
   flex-direction: column;
-  align-items: center;
+}
+
+.study-groups strong {
+  font-size: 2.5rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.study-groups .study-key {
+  display: inline-block;
+  margin-right: 0.15rem;
+}
+
+.study-sitebars {
+  margin-top: 1.75rem;
+}
+
+.study-sitebars__unit {
+  margin: 0 0 1rem;
+  color: var(--muted);
   font-size: 0.875rem;
+}
+
+.study-sitebars__plot {
+  position: relative;
+  height: 15rem;
+  padding-left: 1.75rem;
+}
+
+/* Liniile orizontale, cu valoarea in stanga */
+.study-sitebars__tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
-.study-dots__plot {
+.study-sitebars__tick::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.study-sitebars__bars {
+  position: relative;
   display: flex;
-  flex-wrap: wrap-reverse;
-  align-content: flex-start;
-  justify-content: center;
-  gap: 4px;
+  height: 100%;
+}
+
+.study-sitebars__slot {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 clamp(1px, 0.2vw, 3px);
+}
+
+.study-sitebars__bar {
+  position: relative;
   width: 100%;
-  min-height: 6.5rem;
-  padding: 0 0.25rem 0.4rem;
-  border-bottom: 1px solid var(--border-strong);
+  border-radius: 4px 4px 0 0;
 }
 
-.study-dots__dot {
-  width: 0.9rem;
-  height: 0.9rem;
-  border-radius: 50%;
-  background: var(--chart-main);
-}
-
-.study-dots__label {
-  margin-top: 0.3rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.study-dots__count {
+/* Valoarea apare la trecerea cu mouse-ul pe coloana */
+.study-sitebars__tip {
+  position: absolute;
+  bottom: calc(100% + 0.4rem);
+  left: 50%;
+  z-index: 1;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 0.8125rem;
   font-weight: 650;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.study-sitebars__slot:nth-last-child(-n + 8) .study-sitebars__tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.study-sitebars__slot:hover .study-sitebars__tip {
+  visibility: visible;
+}
+
+.study-sitebars__slot:hover .study-sitebars__bar {
+  outline: 2px solid var(--text);
 }
 
 .study-limits,
@@ -4060,14 +4253,78 @@ button:disabled {
   break-inside: avoid;
 }
 
-@media (max-width: 36rem) {
-  .study-dots__dot {
-    width: 0.6rem;
-    height: 0.6rem;
+/* --- Ajustari pentru telefoane (sub 40rem, adica aproximativ 640 px) --- */
+
+@media (max-width: 40rem) {
+  /* Meniul incape pe un singur rand de la 360 px in sus; sub aceasta latime trece pe doua randuri */
+  .nav-list {
+    gap: 0.15rem;
   }
 
-  .study-columns,
-  .study-dots__bin {
-    font-size: 0.75rem;
+  .nav-list a {
+    padding: 0.45rem 0.55rem;
+    font-size: 0.9375rem;
+  }
+
+  /* Sectiunile pliate din interiorul unui card nu mai pierd spatiu in stanga */
+  .fold__body {
+    padding-left: 0.9rem;
+  }
+
+  .fold__summary {
+    padding: 0.6rem 0.75rem;
+  }
+
+  /* Cardurile de reguli: pictograma mai mica, numarul de elemente sub titlu, sageata in dreapta sus */
+  :is(.rule, .item-card) > details > summary {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.35rem 0.75rem;
+    padding: 0.9rem;
+  }
+
+  .rule__token {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 10px;
+  }
+
+  .rule__token .icon {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+
+  .rule__head {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .rule__tally {
+    grid-column: 2;
+    grid-row: 2;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .rule__tally-value {
+    font-size: 1.15rem;
+  }
+
+  .rule__chevron {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .stat {
+    padding: 0.9rem 1rem 1rem;
+  }
+}
+
+/* Grila de statistici pe doua coloane: ultima celula ramasa singura pe rand ocupa tot randul */
+@media (max-width: 52rem) {
+  .stat:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }

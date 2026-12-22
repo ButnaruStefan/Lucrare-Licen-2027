@@ -4,10 +4,10 @@ coverage
 apps/api/src/generated
 apps/api/prisma/migrations
 package-lock.json
-Idee_Licenta.md
-PLAN_LICENTA.md
-CLAUDE.md
-.impeccable
+# Din radacina se verifica doar README.md
+/*.md
+!/README.md
+.*/
 
 # Scris de npm run studiu:rezumat
 apps/web/src/data/studiu-empiric.json

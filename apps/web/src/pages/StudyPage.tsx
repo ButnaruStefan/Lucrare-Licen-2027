@@ -7,7 +7,7 @@
  * corecte dupa o noua generare.
  */
 import { studySummarySchema, type Impact } from '@ro-a11y/shared';
-import { BarList, ColumnChart, DotHistogram, SegmentedBar } from '../components/StudyCharts';
+import { BarList, DonutChart, SiteBars, WaffleChart } from '../components/StudyCharts';
 import { CollapsibleSection } from '../components/CollapsibleSection';
 import { PageHeading } from '../components/PageHeading';
 import data from '../data/studiu-empiric.json';
@@ -19,8 +19,8 @@ const study = studySummarySchema.parse(data);
 
 /** Cate reguli apar direct; restul sunt intr-o sectiune pliabila. */
 const TOP_RULES = 8;
-/** Paginile cu mai multe reguli sunt puse intr-o singura coloana, "7+". */
-const LAST_COLUMN = 7;
+/** Peste atatea feluri de probleme, pagina intra in fraza de deasupra patratelelor. */
+const MANY_KINDS = 3;
 
 const day = new Intl.DateTimeFormat('ro-RO', { day: 'numeric', month: 'long', year: 'numeric' });
 const pagesText = (count: number) => formatCount(count, 'pagină', 'pagini');
@@ -31,15 +31,41 @@ const WORST_LABELS: Record<Impact | 'none', string> = {
   none: 'Nicio problemă detectată',
 };
 
-function rulesPerPageColumns() {
-  const small = study.rulesPerPage.filter((r) => r.rules < LAST_COLUMN);
-  const large = study.rulesPerPage.filter((r) => r.rules >= LAST_COLUMN);
-  return [
-    ...small.map((r) => ({ label: String(r.rules), count: r.pages })),
-    ...(large.length > 0
-      ? [{ label: `${LAST_COLUMN}+`, count: large.reduce((sum, r) => sum + r.pages, 0) }]
-      : []),
-  ];
+/** Ce inseamna fiecare nivel de gravitate pentru un om care foloseste pagina. */
+const WORST_DETAILS: Record<Impact | 'none', string> = {
+  critical:
+    'Îi poate opri complet pe unii utilizatori. De exemplu, un buton fără nume: cititorul de ecran nu poate spune ce face.',
+  serious: 'Îngreunează mult folosirea paginii. De exemplu, text cu contrast prea slab.',
+  moderate: 'Îngreunează folosirea paginii, dar de obicei există o cale de ocolire.',
+  minor: 'Deranjează puțin.',
+  none: 'Testul automat nu a găsit nimic. Un om ar putea găsi totuși probleme.',
+};
+
+/** Paginile care au intre `from` si `to` feluri de probleme (reguli WCAG nerespectate). */
+function pagesWithKinds(from: number, to = Infinity) {
+  return study.rulesPerPage
+    .filter((r) => r.rules >= from && r.rules <= to)
+    .reduce((sum, r) => sum + r.pages, 0);
+}
+
+const KIND_GROUPS = [
+  { tone: 'empty', label: 'Nicio problemă detectată', count: pagesWithKinds(0, 0) },
+  { tone: 'step-1', label: '1–2 feluri de probleme', count: pagesWithKinds(1, 2) },
+  { tone: 'step-2', label: '3–4 feluri de probleme', count: pagesWithKinds(3, 4) },
+  { tone: 'step-3', label: '5 sau mai multe', count: pagesWithKinds(5) },
+];
+
+const SITE_GROUPS = [
+  { tone: 'step-1', label: 'au o medie sub 2', below: 2 },
+  { tone: 'step-2', label: 'au o medie între 2 și 4', below: 4 },
+  { tone: 'step-3', label: 'au o medie de 4 sau mai mult', below: Infinity },
+];
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const high = sorted[middle] ?? 0;
+  return sorted.length % 2 === 1 ? high : ((sorted[middle - 1] ?? high) + high) / 2;
 }
 
 function ruleItems(rules: typeof study.rules) {
@@ -60,6 +86,9 @@ function ruleItems(rules: typeof study.rules) {
 export function StudyPage() {
   const averages = study.siteAverages.map((s) => s.average);
   const [topRule, secondRule] = study.rules;
+  const severePages = study.worstImpact
+    .filter(({ impact }) => impact === 'critical' || impact === 'serious')
+    .reduce((sum, { pages }) => sum + pages, 0);
   const official = study.sites.length + study.excluded.length;
 
   return (
@@ -91,7 +120,7 @@ export function StudyPage() {
         </p>
         <dl className="study-hero__facts">
           <div>
-            <dt>reguli cu probleme pe pagina tipică (mediana)</dt>
+            <dt>feluri de probleme pe pagina tipică (mediana)</dt>
             <dd>{formatNumber(study.medianRulesPerPage)}</dd>
           </div>
           <div>
@@ -114,7 +143,6 @@ export function StudyPage() {
             Regula care pică cel mai des e „{topRule.title}”: pe{' '}
             {formatShare(topRule.pages, study.pages)} dintre pagini, cel puțin un element nu o
             respectă. Urmează „{secondRule.title}”, cu {formatShare(secondRule.pages, study.pages)}.
-            Bara arată cât la sută din pagini au problema.
           </p>
         )}
         <div className="card">
@@ -131,33 +159,43 @@ export function StudyPage() {
       </section>
 
       <div className="study-pair">
-        <section aria-labelledby="reguli-pe-pagina" className="card">
-          <h2 id="reguli-pe-pagina">Câte reguli au probleme pe o pagină</h2>
-          <ColumnChart
-            items={rulesPerPageColumns()}
-            total={study.pages}
-            describe={(item) =>
-              `${item.label === '1' ? '1 regulă' : `${item.label} reguli`}: ${pagesText(item.count)}, ${formatShare(item.count, study.pages)}`
-            }
-          />
+        <section aria-labelledby="feluri-pe-pagina" className="card">
+          <h2 id="feluri-pe-pagina">Câte feluri de probleme are o pagină</h2>
+          <p className="study-intro">
+            <strong>
+              {formatShare(pagesWithKinds(MANY_KINDS), study.pages)} dintre pagini au cel puțin{' '}
+              {MANY_KINDS} feluri de probleme deodată.
+            </strong>{' '}
+            Mai jos, fiecare pătrățel e o pagină, ca și cum studiul ar avea exact 100.
+          </p>
+          <WaffleChart parts={KIND_GROUPS} />
           <p className="study-caption">
-            Pe orizontală: câte reguli WCAG diferite au probleme. Deasupra: partea din pagini.
+            Un fel de problemă se numără o singură dată pe pagină. De exemplu, 50 de texte cu
+            contrast slab înseamnă un singur fel; dacă lipsește și descrierea unei imagini, sunt
+            două.
           </p>
         </section>
 
         <section aria-labelledby="gravitate" className="card">
-          <h2 id="gravitate">Cea mai gravă problemă de pe pagină</h2>
-          <SegmentedBar
+          <h2 id="gravitate">Cât de grave sunt problemele</h2>
+          <p className="study-intro">
+            Fiecare pagină e numărată o singură dată, după cea mai gravă problemă găsită pe ea.
+          </p>
+          <DonutChart
             total={study.pages}
+            center={{
+              value: formatShare(severePages, study.pages),
+              label: 'au o problemă critică sau gravă',
+            }}
             parts={study.worstImpact.map(({ impact, pages }) => ({
               tone: impact ?? 'none',
               label: WORST_LABELS[impact ?? 'none'],
+              detail: WORST_DETAILS[impact ?? 'none'],
               count: pages,
             }))}
           />
           <p className="study-caption">
-            Gravitatea e cea dată de motorul axe-core. Arată cât de mult încurcă problema un
-            utilizator, nu un risc juridic.
+            Nivelurile sunt date de motorul axe-core și nu arată un risc juridic.
           </p>
         </section>
       </div>
@@ -165,16 +203,21 @@ export function StudyPage() {
       <section aria-labelledby="diferente" className="section">
         <h2 id="diferente">Diferențele dintre universități</h2>
         <p className="study-intro">
-          Fiecare punct e o universitate, așezată după media regulilor cu probleme pe pagină. Cea
-          mai mică medie e {formatNumber(Math.min(...averages))}, cea mai mare{' '}
-          {formatNumber(Math.max(...averages))}.
+          Pentru fiecare universitate am calculat câte feluri de probleme are, în medie, o pagină de
+          pe site-ul ei. Cea mai mică medie e {formatNumber(Math.min(...averages))}, cea mai mare{' '}
+          {formatNumber(Math.max(...averages))}, iar la universitatea din mijloc e{' '}
+          {formatNumber(median(averages))}.
         </p>
         <div className="card">
-          <DotHistogram values={averages} />
+          <SiteBars
+            values={averages}
+            groups={SITE_GROUPS}
+            unit="Feluri de probleme pe pagină, în medie"
+          />
           <p className="study-caption">
-            Pe orizontală: media regulilor WCAG cu probleme pe pagină. Dedesubt: câte universități
-            sunt în interval. Punctele nu au nume: studiul descrie întregul grup, nu face un
-            clasament.
+            Fiecare bară e o universitate: cu cât e mai înaltă, cu atât paginile ei au mai multe
+            feluri de probleme. Barele nu au nume, pentru că studiul descrie întregul grup, nu face
+            un clasament.
           </p>
         </div>
       </section>

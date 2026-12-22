@@ -1,14 +1,8 @@
 # macOS
 .DS_Store
 
-# Claude Code local settings
-.claude/settings.local.json
-
 # Editor
 .vscode/
-
-# Context Claude (local, nu se publica)
-CLAUDE.md
 
 # Documente de idee si plan (locale, nu se publica)
 Idee_Licenta.md
@@ -29,6 +23,3 @@ apps/api/src/generated/
 
 # Documentatia personala de invatare (doar locala)
 docs/
-
-# Memoria temporara a unei unelte de verificare a designului din editor (nu face parte din proiect)
-.impeccable/
