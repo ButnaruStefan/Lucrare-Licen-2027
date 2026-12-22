@@ -1409,6 +1409,35 @@ button:disabled {
   padding: clamp(3rem, 7vw, 6rem) 0 clamp(3.5rem, 8vw, 6.5rem);
 }
 
+/*
+ * Trecerea lina spre restul paginii. In modul luminos, verdele inchis se termina cu o
+ * margine curbata (un degrade spre alb ar trece prin gri). In modul intunecat, partea de
+ * jos se topeste in fundal; inaltimea e mai mica decat spatiul de jos, ca textul si
+ * butoanele sa ramana mereu pe verde inchis (contrastul de mai sus ramane valabil).
+ */
+.hero {
+  --arc: clamp(1rem, 3.5vw, 3.5rem);
+}
+
+.hero {
+  border-radius: 0 0 50% 50% / 0 0 var(--arc) var(--arc);
+}
+
+@media (prefers-color-scheme: dark) {
+  .hero {
+    border-radius: 0;
+  }
+
+  .hero::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: clamp(3rem, 7vw, 6rem);
+    background: linear-gradient(to bottom, transparent, var(--bg));
+    pointer-events: none;
+  }
+}
+
 .hero__ribbons {
   position: absolute;
   inset: 0;
@@ -1438,6 +1467,7 @@ button:disabled {
 
 .hero__grid {
   position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: clamp(2.5rem, 5vw, 4.5rem);
@@ -1621,7 +1651,17 @@ button:disabled {
 .preview__count {
   color: var(--hero-muted);
   font-size: 0.85rem;
-  white-space: nowrap;
+}
+
+/* Procentul de pagini, mare, in dreapta titlului regulii */
+.preview__value {
+  align-self: start;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--hero-mint);
 }
 
 .preview__meter {
@@ -1655,6 +1695,26 @@ button:disabled {
   border-top: 1px solid rgb(234 246 240 / 0.14);
   color: var(--hero-muted);
   font-size: 0.875rem;
+}
+
+/* Legatura spre pagina studiului, in culoarea de accent a zonei intunecate */
+.preview__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--hero-mint);
+  font-weight: 650;
+  text-underline-offset: 0.2em;
+}
+
+.preview__link .icon {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 200ms var(--ease-out);
+}
+
+.preview__link:hover .icon {
+  transform: translateX(3px);
 }
 
 .preview__caption {
@@ -1707,8 +1767,22 @@ button:disabled {
 }
 
 .landing-section--tinted {
-  background: var(--surface-2);
-  border-block: 1px solid var(--border);
+  /*
+   * In loc de o banda de alta culoare: o lumina verde, slaba, in mijlocul sectiunii,
+   * din aceeasi familie cu verdele din deschidere. Se stinge spre margini, deci nu are
+   * nicio linie de inceput sau de sfarsit.
+   */
+  background:
+    radial-gradient(55% 60% at 20% 50%, rgb(37 211 152 / 0.1), transparent 75%),
+    radial-gradient(50% 55% at 85% 45%, rgb(93 245 168 / 0.14), transparent 75%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .landing-section--tinted {
+    background:
+      radial-gradient(55% 60% at 20% 50%, rgb(37 211 152 / 0.07), transparent 75%),
+      radial-gradient(50% 55% at 85% 45%, rgb(3 100 74 / 0.28), transparent 75%);
+  }
 }
 
 .landing__heading {
@@ -1788,6 +1862,49 @@ button:disabled {
   margin: 0;
   color: var(--muted);
   max-width: 34ch;
+}
+
+/* Cele doua verificari (accesibilitate si aspect), cate un card, una langa alta */
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: 1.25rem;
+}
+
+.check-card {
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.check-card__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.check-card__icon .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.check-card__title {
+  margin: 1rem 0 0.5rem;
+  font-size: 1.3rem;
+}
+
+.check-card p {
+  margin: 0;
+  color: var(--muted);
 }
 
 /* Lantul de trasabilitate */
@@ -1891,6 +2008,12 @@ button:disabled {
   color: var(--accent);
 }
 
+.honesty__body {
+  /* O linie verde subtire leaga explicatia de afirmatia din stanga */
+  border-left: 2px solid var(--accent);
+  padding-left: clamp(1rem, 2.5vw, 1.75rem);
+}
+
 .honesty__body p {
   margin: 0 0 1.25rem;
   color: var(--muted);
@@ -1921,19 +2044,37 @@ button:disabled {
   color: var(--muted);
 }
 
-/* Indemnul final */
+/*
+ * Indemnul final: un card verde inchis, in latimea continutului, cu aceleasi doua lumini ca
+ * deschiderea (pagina incepe si se termina cu acelasi verde). Fara banda pe toata latimea,
+ * deci fara margini drepte intre sectiuni, in ambele moduri.
+ */
 .final-call {
-  background: var(--hero-bg);
-  color: var(--hero-text);
-  padding: clamp(3rem, 6vw, 4.5rem) 0;
+  padding: clamp(1rem, 3vw, 2rem) 0 clamp(3.5rem, 8vw, 6rem);
 }
 
-.final-call__inner {
+/* Pe pagina de start, subsolul continua fundalul paginii, fara linie de despartire */
+body:has(.final-call) .site-footer {
+  border-top: 0;
+  background: var(--bg);
+}
+
+.final-call__card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1.5rem;
+  padding: clamp(2rem, 5vw, 3.5rem) clamp(1.5rem, 5vw, 3.5rem);
+  border: 1px solid rgb(93 245 168 / 0.18);
+  border-radius: 1.5rem;
+  background:
+    radial-gradient(40rem 20rem at 90% 0%, rgb(37 211 152 / 0.22), transparent 65%),
+    radial-gradient(30rem 18rem at 0% 100%, rgb(3 100 74 / 0.6), transparent 70%), var(--hero-bg);
+  color: var(--hero-text);
+  box-shadow: 0 1.5rem 3rem -1.5rem rgb(4 33 26 / 0.45);
 }
 
 .final-call__title {

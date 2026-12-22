@@ -10,7 +10,8 @@ export function AboutPage() {
       <PageHeading title="Despre și limitări" />
       <p className="lead">
         W4A (Web For All) verifică automat accesibilitatea paginilor web, folosind motorul
-        open-source axe-core într-un browser real.
+        open-source axe-core într-un browser real, și, separat, felul în care se aranjează pagina pe
+        ecrane de lățimi diferite.
       </p>
 
       <section aria-labelledby="ce-face" className="section">
@@ -41,6 +42,12 @@ export function AboutPage() {
           <li>
             Arată problemele direct pe pagină: o captură a paginii scanate, cu un chenar peste
             fiecare element afectat (harta problemelor).
+          </li>
+          <li>
+            Verifică separat aspectul paginii: o deschide la lățimi de la 1400 la 320 px și o
+            compară cu ea însăși la lățimi vecine (după metoda ReDeCheck), ca să găsească elemente
+            suprapuse, tăiate sau ieșite din pagină. Fiecare semnal are captura lățimii la care
+            apare.
           </li>
           <li>
             Arată orientativ, pe baza unui chestionar despre cine administrează site-ul, dacă OUG
@@ -82,6 +89,12 @@ export function AboutPage() {
             jumătatea unei tranziții, contrastul lor poate ieși mai slab decât la final. Elementele
             din cadre încorporate (iframe) și cele ascunse nu sunt marcate, iar paginile foarte
             lungi sunt tăiate la 16 000 de pixeli.
+          </li>
+          <li>
+            <strong>Verificarea aspectului nu ține de WCAG și nici de lege.</strong> Semnalele sunt
+            găsite automat: cele marcate „Se vede sigur” sunt defecte clare, iar cele „De confirmat”
+            trebuie privite pe captură. Sunt verificate lățimile ferestrei unui browser pe
+            calculator, nu telefoane reale, rotirea ecranului sau mărirea textului.
           </li>
           <li>
             Respectă robots.txt: paginile pe care site-ul le interzice programelor automate nu sunt
